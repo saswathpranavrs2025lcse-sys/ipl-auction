@@ -301,6 +301,31 @@ async function checkViewportMatrix(browser, baseUrl, errors) {
       assert.equal(inlineState.drawerOpen, false, `${label}: body.drawer-open should be false on desktop`);
     }
 
+    // Verify broadcast stage intro elements, portrait, rating, stats, and franchise table purse badges
+    const stageCheck = await page.evaluate(() => {
+      const portrait = document.querySelector('.player-portrait svg');
+      const rating = document.querySelector('.stage-rating')?.textContent ?? '';
+      const status = document.getElementById('stage-lot-status')?.textContent ?? '';
+      const nextHint = document.getElementById('stage-next-bid')?.textContent ?? '';
+      const metas = [...document.querySelectorAll('#tables .table-meta')].map(el => el.textContent.trim());
+      const myStats = document.getElementById('my-stats')?.textContent ?? '';
+      return {
+        hasPortrait: Boolean(portrait),
+        rating,
+        status,
+        nextHint,
+        metasCount: metas.filter(Boolean).length,
+        myStats
+      };
+    });
+    assert.ok(stageCheck.hasPortrait, `${label}: missing player portrait SVG`);
+    assert.match(stageCheck.rating, /\/ 10/, `${label}: missing player rating badge`);
+    assert.ok(stageCheck.status.length > 0, `${label}: missing lot status pill`);
+    assert.match(stageCheck.nextHint, /Next:/, `${label}: missing next bid hint`);
+    assert.equal(stageCheck.metasCount, 10, `${label}: expected purse/squad meta on all 10 table pins`);
+    assert.match(stageCheck.myStats, /left\)/, `${label}: missing remaining slots in dock`);
+    assert.match(stageCheck.myStats, /Overseas/, `${label}: missing overseas count in dock`);
+
     // Check Stats dialog, Table dialog, Setup dialog fit inside viewport
     await page.click('#stats-open');
     await page.waitForSelector('#stats-dialog[open]');
@@ -371,8 +396,23 @@ async function checkResizeAndAudioPersistence(browser, baseUrl, errors) {
   assert.equal(await page.textContent('#sound'), 'Sound on');
   assert.equal(await page.evaluate(() => localStorage.getItem('auction_floor_muted')), '0');
 
+  // Open Audio Mixer dialog, adjust sliders, test cues, and verify persistence
+  await page.click('#auction-menu > summary');
+  await page.click('#sound-settings-open');
+  await page.waitForSelector('#sound-dialog[open]');
+  await assertInViewport(page, '#sound-dialog', 'mobile sound-dialog');
+  await page.locator('#vol-ambience').fill('55');
+  await page.locator('#vol-ambience').dispatchEvent('input');
+  assert.equal(await page.textContent('#vol-ambience-val'), '55%');
+  const oscBeforeMixerTest = await page.evaluate(() => window.__audioSpy.events.length);
+  await page.click('[data-sfx-test="sold"]');
+  const oscAfterMixerTest = await page.evaluate(() => window.__audioSpy.events.length);
+  assert.ok(oscAfterMixerTest > oscBeforeMixerTest, 'Audio mixer test gavel button should synthesize sound');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('auction_floor_audio_v1')).ambience), 0.55);
+  await page.click('#sound-dialog .close');
+
   await context.close();
-  console.log('Passed dynamic resize sync and audio mute persistence checks.');
+  console.log('Passed dynamic resize sync, audio mixer channels, and mute persistence checks.');
 }
 
 async function checkMultiplayerMobileAndDesktopSync(browser, baseUrl, errors) {
@@ -411,6 +451,21 @@ async function checkMultiplayerMobileAndDesktopSync(browser, baseUrl, errors) {
     hostPage.waitForFunction(() => document.getElementById('live')?.dataset.state === 'live', null, { timeout: 5000 }),
     guestPage.waitForFunction(() => document.getElementById('live')?.dataset.state === 'live', null, { timeout: 5000 })
   ]);
+
+  // Test optimistic bid rollback when server rejects a bid (409)
+  let expected409 = true;
+  await guestPage.route('**/api/rooms/*/bid', async route => {
+    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'The bid changed. Check the current price and try again.' }) });
+  }, { times: 1 });
+  await guestPage.click('#bid');
+  // Optimistically becomes leading immediately, then rolls back cleanly once 409 returns
+  await guestPage.waitForFunction(() => !document.querySelector('#tables .table-pin[data-leading="true"]') && document.getElementById('bid')?.dataset.state === 'bidding', null, { timeout: 3000 });
+  await guestPage.unroute('**/api/rooms/*/bid');
+  if (expected409) {
+    const idx = errors.findIndex(msg => msg.includes('[mp-guest]') && msg.includes('409 (Conflict)'));
+    assert.ok(idx !== -1, 'Expected browser to receive mocked 409 rejection');
+    errors.splice(idx, 1);
+  }
 
   // Guest bids on mobile -> verifies abortPendingPoll + fast sync to Host
   await guestPage.click('#bid');

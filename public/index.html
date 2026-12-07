@@ -32,6 +32,7 @@
           <button class="text-button" id="rooms-open">Home</button>
           <button class="text-button" id="podium-replay" hidden>Replay podium</button>
           <button class="text-button" id="sound" aria-pressed="false">Sound off</button>
+          <button class="text-button" id="sound-settings-open" type="button">Audio mixer</button>
           <button class="text-button" id="restart" hidden>New auction</button>
           <button class="text-button" id="settings-open" hidden>Room settings</button>
         </div>
@@ -255,6 +256,21 @@
   <div id="podium-confetti" aria-hidden="true"></div>
   <button class="secondary" id="skip-podium" type="button" autofocus>Skip to results</button>
   <div id="podium-card" aria-live="polite"></div>
+</dialog>
+<dialog id="sound-dialog" aria-labelledby="sound-title">
+  <div class="dialog-heading"><div><div class="eyebrow">AUDIO ENGINE</div><h2 id="sound-title">Sound &amp; ambience</h2></div><button class="icon-button close" type="button" aria-label="Close audio settings">×</button></div>
+  <p>Pre-buffered WebAudio synthesis with instant bid response and separate channel levels.</p>
+  <label class="setting-toggle"><input type="checkbox" id="sound-mute-switch"><span><strong>Mute all auction audio</strong><small>Persists across reloads on this device.</small></span></label>
+  <div class="sound-mixer">
+    <label class="sound-slider"><span>Auction SFX <small>(bids, gavel, countdown)</small><strong id="vol-sfx-val">85%</strong></span><input type="range" id="vol-sfx" min="0" max="100" step="5" value="85"></label>
+    <label class="sound-slider"><span>Hall ambience <small>(room murmur &amp; podium bed)</small><strong id="vol-ambience-val">30%</strong></span><input type="range" id="vol-ambience" min="0" max="100" step="5" value="30"></label>
+    <label class="sound-slider"><span>Mic &amp; cues <small>(announcements &amp; intros)</small><strong id="vol-voice-val">80%</strong></span><input type="range" id="vol-voice" min="0" max="100" step="5" value="80"></label>
+  </div>
+  <div class="sound-preview-actions">
+    <button type="button" class="secondary" data-sfx-test="bidConfirm">Test bid</button>
+    <button type="button" class="secondary" data-sfx-test="sold">Test gavel</button>
+    <button type="button" class="secondary" data-sfx-test="playerIntro">Test intro</button>
+  </div>
 </dialog>
 <div id="auction-reaction" class="auction-reaction" aria-hidden="true" hidden></div>
 <div id="toast" role="status"></div>

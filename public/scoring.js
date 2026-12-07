@@ -108,7 +108,7 @@ const spin = new Set(['Rashid Khan','Ravindra Jadeja','Axar Patel','Washington S
   'Ravichandran Ashwin','Wanindu Hasaranga','Moeen Ali','Aiden Markram','Sikandar Raza','Harsh Dubey',
   'Krishnappa Gowtham','Vipraj Nigam','Mohammad Nabi','Lalit Yadav','Deepak Hooda','Rachin Ravindra']);
 
-function bowlingStyle(player) {
+export function bowlingStyle(player) {
   const category = (playerCategory(player) + ' ' + player[2]).toLowerCase();
   if (category.includes('fast') || pace.has(player[0])) return 'pace';
   if (category.includes('spin') || spin.has(player[0])) return 'spin';

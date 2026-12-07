@@ -2,7 +2,7 @@ import { teams, poolFor, lotCount, lotSet, playerCategory, duration, lotDuration
 import { onlineRooms } from './rooms.js';
 import { giphyIdPattern, stickers, stickerLimit } from './stickers.js';
 import { featuredGifs, gifCategories, separateGifPacks, gifMedia, giphySearchResults } from './gifs.js';
-import { finalStandings, selectedXI, statSummary, recentStatSummary, mockStatSummary, roomPlayerRatingParts, auctionHighlights } from './scoring.js';
+import { bowlingStyle, finalStandings, selectedXI, statSummary, recentStatSummary, mockStatSummary, roomPlayerRatingParts, auctionHighlights } from './scoring.js';
 import { sfx } from './sfx.js';
 
 const $ = id => document.getElementById(id);
@@ -38,6 +38,10 @@ let lastTickSecond = null;
 let lastAudioBidKey = '';
 let lastAudioChatId = 0;
 let lastIncomingTrades = 0;
+let lastIntroKey = '';
+let lastPurseWarnLot = -1;
+let stageLotKey = '';
+let hallVisible = false;
 let toastTimer;
 let clockOffset = 0;
 let seenChat = 0;
@@ -89,6 +93,9 @@ function reset() {
   lastAudioBidKey = '';
   lastAudioChatId = 0;
   lastIncomingTrades = 0;
+  lastIntroKey = '';
+  lastPurseWarnLot = -1;
+  stageLotKey = '';
   clearTimeout(saleTimeout);
   clearTimeout(strikeTimeout);
   $('sale-screen').hidden = true;
@@ -109,15 +116,23 @@ function startClock() {
   nextBot = Date.now() + 3700;
 }
 
-function playBidAudio(lot, price) {
+function playBidAudio(lot, price, isMine = false) {
   const key = room.code + ':' + lot + ':' + price;
   if (key === lastAudioBidKey) return;
   lastAudioBidKey = key;
-  sfx.bid(price, 2500);
+  if (isMine) sfx.bidConfirm(price, 2500);
+  else sfx.rivalBid(price, 2500);
+}
+
+function syncAmbienceState() {
+  const inShell = hallVisible && !$('auction-shell').hidden;
+  const activeAuction = inShell && room && !['finished'].includes(room.status);
+  sfx.setHallActive(activeAuction);
 }
 
 function syncSoundControls() {
-  const isMuted = sfx.muted;
+  const settings = sfx.getSettings();
+  const isMuted = settings.muted;
   const menuBtn = $('sound');
   if (menuBtn) {
     menuBtn.textContent = isMuted ? 'Sound off' : 'Sound on';
@@ -131,6 +146,71 @@ function syncSoundControls() {
     topBtn.setAttribute('aria-label', isMuted ? 'Enable auction sounds' : 'Mute auction sounds');
     topBtn.title = isMuted ? 'Sound off' : 'Sound on';
   }
+  const muteSwitch = $('sound-mute-switch');
+  if (muteSwitch) muteSwitch.checked = isMuted;
+  for (const ch of ['sfx', 'ambience', 'voice']) {
+    const pct = Math.round(settings[ch] * 100);
+    const slider = $('vol-' + ch);
+    const readout = $('vol-' + ch + '-val');
+    if (slider) slider.value = String(pct);
+    if (readout) readout.textContent = pct + '%';
+  }
+}
+
+const countryCodes = {
+  India:'IND', Australia:'AUS', England:'ENG', 'South Africa':'SA',
+  'New Zealand':'NZ', 'West Indies':'WI', 'Sri Lanka':'SL',
+  Afghanistan:'AFG', Zimbabwe:'ZIM', Overseas:'OS'
+};
+
+function esc(text) {
+  return String(text ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+function roleTint(role = '') {
+  const lower = role.toLowerCase();
+  if (lower.includes('keeper')) return '#67c8ff';
+  if (lower.includes('all-rounder')) return '#f3bd64';
+  if (lower.includes('bowler')) return '#ff7b82';
+  return '#74e0a8';
+}
+
+function roleStyleLabel(player) {
+  if (!player) return '';
+  const role = player[2] ?? '';
+  if (role === 'All-rounder') {
+    const style = bowlingStyle(player);
+    if (style === 'pace') return 'All-rounder · Pace';
+    if (style === 'spin') return 'All-rounder · Spin';
+  }
+  return role;
+}
+
+function playerPortrait(player) {
+  if (!player) {
+    return '<div class="player-portrait" style="--role-tint:#8fa3bf"><svg viewBox="0 0 80 80" aria-hidden="true">' +
+      '<circle cx="40" cy="29" r="14" fill="#23344d"/><path d="M16 74c2-16 12-24 24-24s22 8 24 24Z" fill="#1c2a3f"/>' +
+      '<text x="40" y="45" text-anchor="middle" fill="#f3bd64" font-size="22" font-weight="800" font-family="system-ui,sans-serif">?</text>' +
+      '</svg><span class="player-country-tag">MYST</span></div>';
+  }
+  const [name,country,role,,initials] = player;
+  const tint = roleTint(role);
+  const badge = countryCodes[country] ?? country.slice(0,3).toUpperCase();
+  const mono = initials || name.split(/\s+/).slice(0,2).map(part => part[0]).join('').toUpperCase() || 'PL';
+  return '<div class="player-portrait" style="--role-tint:' + tint + '"><svg viewBox="0 0 80 80" aria-hidden="true">' +
+    '<circle cx="40" cy="28" r="14" fill="' + tint + '" fill-opacity="0.24" stroke="' + tint + '" stroke-opacity="0.65" stroke-width="1.5"/>' +
+    '<path d="M15 74c2-16 12-24 25-24s23 8 25 24Z" fill="' + tint + '" fill-opacity="0.2" stroke="' + tint + '" stroke-opacity="0.55" stroke-width="1.5"/>' +
+    '<text x="40" y="34" text-anchor="middle" fill="#f6f8fb" font-size="13" font-weight="800" font-family="system-ui,sans-serif">' + esc(mono) + '</text>' +
+    '</svg><span class="player-country-tag">' + esc(badge) + '</span></div>';
+}
+
+function lotStatusInfo(status, team, mystery, remainingMs) {
+  if (status === 'paused') return ['PAUSED', 'default'];
+  if (status === 'result') return [team ? 'SOLD' : 'UNSOLD', team ? 'sold' : 'default'];
+  if (mystery) return ['MYSTERY LOT', 'live'];
+  if (live && status === 'bidding' && remainingMs <= 2000) return ['GOING TWICE!', 'urgent'];
+  if (live && status === 'bidding' && remainingMs <= 5000) return ['GOING ONCE', 'urgent'];
+  return ['ON THE BLOCK', 'live'];
 }
 
 function renderStage() {
@@ -142,6 +222,7 @@ function renderStage() {
   indicator.textContent = copy[status];
 
   if (status === 'waiting') {
+    stageLotKey = '';
     const seats = Object.keys(room.seats).length;
     $('stage').innerHTML = '<div class="stage-board lobby-stage"><h2>' + (isMock(room) ? '2026 Mock Auction' : 'Auction lobby') + '</h2>' +
       '<p class="player-meta">' + seats + ' of ' + teams.length + ' franchises seated</p>' +
@@ -151,6 +232,7 @@ function renderStage() {
   }
 
   if (status === 'review') {
+    stageLotKey = '';
     $('stage').innerHTML = '<div class="stage-board lobby-stage"><h2>Review your squad</h2>' +
       '<p class="player-meta">' + room.confirmed.length + ' of ' + Object.keys(room.seats).length + ' managers confirmed</p>' +
       '<p class="stage-note">' + (myId ? 'Pick your playing XI and Impact Player to unlock the results.' :
@@ -162,6 +244,7 @@ function renderStage() {
 
   const finished = status === 'finished';
   if (finished) {
+    stageLotKey = '';
     $('stage').innerHTML = '<div class="stage-board lobby-stage"><h2>Auction complete</h2>' +
       '<p class="player-meta">' + room.results.filter(result => result.team && !result.retained).length + ' players sold</p>' +
       '<p class="stage-note">Open Results to see the standings and every playing XI.</p></div>';
@@ -169,25 +252,67 @@ function renderStage() {
   }
 
   const player = playerAt(room);
-  const [name,country,role] = player ?? ['Mystery player','',''];
+  const [name,country] = player ?? ['Mystery player',''];
   const base = format(lotBase(room));
+  const nextAmount = format(nextBid(room));
   const team = room.lead ? teamById[room.lead] : null;
   const closed = status === 'result';
-  const meta = player ? [country,role,player[8] ? 'Prev. ' + player[8] : ''].filter(Boolean).join(' · ') :
+  const mystery = !player;
+  const price = team ? format(room.price) : closed ? 'Unsold' : base;
+  const priceLabel = closed ? team ? 'Sold for' : 'Result' : team ? 'Current highest bid' : 'Opening bid';
+  const detail = team ? crest(team) + esc(team[1]) + (closed ? '' : ' · Leading') :
+    (closed ? 'No bids' : 'No bids yet');
+  const remaining = status === 'paused' && room.pause?.phase === 'bidding' ? room.pause.remaining :
+    status === 'bidding' ? live ? Math.max(0,room.deadline - Date.now() - clockOffset) : lotDuration(room) : 0;
+  const [statusText,statusTone] = lotStatusInfo(status,team,mystery,remaining);
+
+  const key = [room.code,room.lot,closed ? 'result' : 'open',mystery ? 'm' : player?.[0]].join(':');
+  if (key === stageLotKey && $('stage-price')) {
+    $('stage-price-label').textContent = priceLabel;
+    $('stage-price').textContent = price;
+    const teamEl = $('stage-price-team');
+    if (team) teamEl.style.setProperty('--team',team[2]);
+    else teamEl.style.removeProperty('--team');
+    teamEl.innerHTML = detail;
+    const nextHint = $('stage-next-bid');
+    if (nextHint) nextHint.textContent = closed ? '' : 'Next: ' + nextAmount;
+    const statusEl = $('stage-lot-status');
+    if (statusEl) {
+      statusEl.textContent = statusText;
+      statusEl.dataset.tone = statusTone;
+    }
+    return;
+  }
+
+  const isNewIntro = status === 'bidding' && lastIntroKey !== room.code + ':' + room.lot;
+  if (isNewIntro) {
+    lastIntroKey = room.code + ':' + room.lot;
+    if (live && !$('auction-shell').hidden) {
+      const highProfile = lotBase(room) >= 150 || /Set 01|Marquee/i.test(player?.[5] ?? '');
+      sfx.playerIntro(highProfile);
+      sfx.micCue();
+    }
+  }
+  stageLotKey = key;
+
+  const meta = player ? [country,roleStyleLabel(player),player[8] ? 'Prev. ' + player[8] : ''].filter(Boolean).join(' · ') :
     'Revealed when this lot closes';
   const inReplay = room.reauctionStart != null && room.lot >= room.reauctionStart;
   const roundStart = inReplay ? room.reauctionStart : 0;
   const lot = 'Lot ' + (room.lot + 1 - roundStart) + ' / ' + (lotCount(room) - roundStart);
   const category = [lotSet(room,room.lot,player),player?.[7] && playerCategory(player)].filter(Boolean).join(' · ');
-  const price = team ? format(room.price) : closed ? 'Unsold' : base;
-  const priceLabel = closed ? team ? 'Sold for' : 'Result' : team ? 'Current bid' : 'Opening bid';
-  const detail = team ? '<span class="price-team" ' + color(team) + '>' + crest(team) + team[1] + '</span>' :
-    '<span class="price-team">' + (closed ? 'No bids' : 'No bids yet') + '</span>';
+  const rating = player ? roomPlayerRatingParts(room,player) : null;
+  const scoutLine = player ? (isMock(room) ? mockStatSummary(player) : player[6] ? statSummary(player) : recentStatSummary(player)) : '';
+  const scoutHtml = player ? '<div class="stage-scout"><span class="stage-rating">★ ' + rating.total.toFixed(1) + ' / 10' +
+    (rating.provisional ? ' · Prov.' : '') + '</span><span class="stage-form">' + esc(scoutLine) + '</span></div>' : '';
   const timerLabel = closed ? 'Lot status' : status === 'paused' ? 'Timer paused' : 'Time left';
-  $('stage').innerHTML = '<div class="stage-board"><div class="stage-set"><span>' + lot + '</span><span>' + category +
-    '</span></div><h2>' + name + '</h2><p class="player-meta">' + meta + '</p>' +
-    '<div class="price-row"><div class="lead-price"><span>' + priceLabel + '</span><strong>' + price +
-    '</strong>' + detail + '</div>' + stat('Base price',base) +
+
+  $('stage').innerHTML = '<div class="stage-board' + (isNewIntro ? ' stage-intro' : '') + '"><div class="stage-set"><span>' + lot + '</span><span>' + esc(category) +
+    '</span><span id="stage-lot-status" class="lot-status-pill" data-tone="' + statusTone + '">' + statusText + '</span></div>' +
+    '<div class="stage-hero">' + playerPortrait(player) + '<div class="stage-bio"><h2>' + esc(name) + '</h2><p class="player-meta">' + esc(meta) + '</p>' + scoutHtml + '</div></div>' +
+    '<div class="price-row"><div class="lead-price"><span id="stage-price-label">' + priceLabel + '</span><strong id="stage-price">' + price +
+    '</strong><span id="stage-price-team" class="price-team" ' + (team ? color(team) : '') + '>' + detail + '</span></div>' +
+    '<div><small>Base price</small><strong>' + base + '</strong><small id="stage-next-bid" class="next-bid-hint">' + (closed ? '' : 'Next: ' + nextAmount) + '</small></div>' +
     '<div class="stage-clock"><span>' + timerLabel + '</span><strong id="clock">' + (closed ? 'Closed' : '—') +
     '</strong></div></div>' + (closed ? '' : '<div class="timer-bar"><span id="timer"></span></div>') + '</div>';
 }
@@ -229,10 +354,18 @@ function renderClock() {
     if (clock.textContent !== label) clock.textContent = label;
     clock.classList.toggle('urgent',remaining > 0 && remaining <= 5000 && room.status === 'bidding');
   }
-  if (room.status === 'bidding' && live && seconds > 0 && seconds <= 3) {
+  const statusEl = $('stage-lot-status');
+  if (statusEl && room.status === 'bidding') {
+    const mystery = !playerAt(room);
+    const [statusText,statusTone] = lotStatusInfo('bidding',room.lead ? teamById[room.lead] : null,mystery,remaining);
+    if (statusEl.textContent !== statusText) statusEl.textContent = statusText;
+    if (statusEl.dataset.tone !== statusTone) statusEl.dataset.tone = statusTone;
+  }
+  if (room.status === 'bidding' && live && seconds > 0 && seconds <= 5) {
     if (seconds !== lastTickSecond) {
       lastTickSecond = seconds;
-      sfx.tick(seconds);
+      if (seconds <= 2) sfx.finalWarning(seconds);
+      else sfx.tick(seconds);
     }
   } else {
     lastTickSecond = null;
@@ -243,6 +376,10 @@ function renderClock() {
   timer.classList.toggle('urgent',remaining <= 5000);
 }
 
+function compactPurse(amount) {
+  return amount >= 100 ? '₹' + (amount / 100).toFixed(amount % 100 === 0 ? 0 : 1) + 'Cr' : '₹' + amount + 'L';
+}
+
 function renderTables() {
   const leading = room.status === 'bidding' ? room.lead : null;
   if (!$('tables').children.length) {
@@ -250,16 +387,26 @@ function renderTables() {
       '<button class="table-pin" data-team="' + team[0] + '" aria-haspopup="dialog" aria-label="' + team[1] + ' table" title="' + team[1] + '" ' +
       color(team) + '><span class="team-mark" aria-hidden="true">' + crest(team) +
       '<span class="table-gavel gavel-strike"></span></span><span class="table-code" aria-hidden="true">' +
-      franchiseCodes[team[0]] + '</span></button>').join('');
+      franchiseCodes[team[0]] + '</span><span class="table-meta" aria-hidden="true"></span></button>').join('');
   }
+  const limit = squadLimit(room);
+  const mock = isMock(room);
   const key = leading ? [room.code,room.lot,leading,room.price].join(':') : '';
   for (const table of $('tables').children) {
-    const isLeading = table.dataset.team === leading;
-    table.dataset.mine = table.dataset.team === myId;
+    const id = table.dataset.team;
+    const isLeading = id === leading;
+    const count = roster(room,id).length;
+    const purseLeft = balance(room,id);
+    const overseas = overseasCount(room,id);
+    table.dataset.mine = id === myId;
     table.dataset.leading = isLeading;
-    table.dataset.open = shared() && !Object.hasOwn(room.seats,table.dataset.team);
-    table.setAttribute('aria-label',teamById[table.dataset.team][1] + ' table' +
-      (table.dataset.team === myId ? ', your franchise' : '') + (isLeading ? ', leading bid' : ''));
+    table.dataset.open = shared() && !Object.hasOwn(room.seats,id);
+    table.title = teamById[id][1] + ' · ' + format(purseLeft) + ' · ' + count + '/' + limit + ' players' +
+      (mock ? ' · ' + overseas + '/' + mockOverseasLimit + ' overseas' : overseas ? ' · ' + overseas + ' overseas' : '');
+    table.setAttribute('aria-label',teamById[id][1] + ' table, ' + format(purseLeft) + ', ' + count + ' of ' + limit + ' players' +
+      (id === myId ? ', your franchise' : '') + (isLeading ? ', leading bid' : ''));
+    const metaEl = table.querySelector('.table-meta');
+    if (metaEl) metaEl.textContent = compactPurse(purseLeft) + ' · ' + count + '/' + limit;
     const slot = table.querySelector('.table-gavel');
     if (isLeading && key !== leadAnimationKey) slot.innerHTML = gavelMarkup();
     else if (!isLeading && slot.firstChild) slot.replaceChildren();
@@ -435,6 +582,7 @@ function playPodium() {
 }
 
 function finishResults(delay = 0) {
+  syncAmbienceState();
   standings = finalStandings(room);
   tab = 'feed';
   report = 'feed';
@@ -632,7 +780,10 @@ function showSale(result) {
   requestAnimationFrame(() => {
     if (saleKey === key) screen.hidden = false;
   });
-  strikeTimeout = setTimeout(() => sfx.gavel(),reducedMotion.matches ? 0 : 780);
+  strikeTimeout = setTimeout(() => {
+    if (result.team === myId) sfx.teamWin();
+    else sfx.sold();
+  },reducedMotion.matches ? 0 : 780);
   saleTimeout = setTimeout(() => { screen.hidden = true; },3850);
 }
 
@@ -827,10 +978,17 @@ function renderDock() {
   $('my-table').innerHTML = crest(team) + '<div><small>Your franchise</small><strong>' + team[1] + '</strong></div>';
   $('my-table').style.setProperty('--team',team[2]);
   const mock = isMock(room);
-  const overseas = mock ? overseasCount(room,myId) : 0;
+  const overseas = overseasCount(room,myId);
+  const remainingPurse = balance(room,myId);
+  const slotsLeft = Math.max(0, limit - count);
   const overseasFull = mock && overseas >= mockOverseasLimit && playerAt(room)?.[1] !== 'India';
-  $('my-stats').innerHTML = stat('Purse',format(balance(room,myId))) + stat('Squad',count + ' / ' + limit) +
-    (mock ? stat('Overseas',overseas + ' / ' + mockOverseasLimit) : '');
+  $('my-stats').innerHTML = stat('Purse',format(remainingPurse)) +
+    stat('Squad',count + ' / ' + limit + ' (' + slotsLeft + ' left)') +
+    stat('Overseas',mock ? overseas + ' / ' + mockOverseasLimit : String(overseas));
+  if (turn && live && room.lead !== myId && lastPurseWarnLot !== room.lot && (remainingPurse < 1000 || amount > remainingPurse)) {
+    lastPurseWarnLot = room.lot;
+    sfx.purseWarning();
+  }
   $('pass').disabled = !turn || passed || room.lead === myId;
   $('pass').textContent = passed ? 'Passed' : 'Pass';
   const review = room.status === 'review';
@@ -1279,6 +1437,38 @@ async function handleSoundToggle() {
 }
 $('sound').onclick = handleSoundToggle;
 $('sfx-toggle').onclick = handleSoundToggle;
+$('sound-settings-open')?.addEventListener('click', () => {
+  syncSoundControls();
+  $('sound-dialog').showModal();
+});
+$('sound-mute-switch')?.addEventListener('change', async event => {
+  try {
+    await sfx.setMuted(event.target.checked);
+  } catch (error) {
+    notify(error.message);
+  }
+  syncSoundControls();
+});
+for (const ch of ['sfx', 'ambience', 'voice']) {
+  $('vol-' + ch)?.addEventListener('input', event => {
+    sfx.setChannelVolume(ch, Number(event.target.value) / 100);
+    const readout = $('vol-' + ch + '-val');
+    if (readout) readout.textContent = event.target.value + '%';
+  });
+}
+$('sound-dialog')?.addEventListener('click', async event => {
+  const testBtn = event.target.closest('[data-sfx-test]');
+  if (!testBtn) return;
+  try { await sfx.unlock(); } catch {}
+  const cue = testBtn.dataset.sfxTest;
+  if (cue === 'bidConfirm') sfx.bidConfirm(450, 2500);
+  else if (cue === 'sold') sfx.sold();
+  else if (cue === 'playerIntro') sfx.playerIntro(true);
+});
+window.addEventListener('auction:hall-visibility', event => {
+  hallVisible = Boolean(event.detail?.visible);
+  syncAmbienceState();
+});
 syncSoundControls();
 
 function clearBidFeedback() {
@@ -1314,14 +1504,33 @@ $('bid').onclick = async event => {
   const button = event.currentTarget;
   pressBid(button);
   if (shared()) {
-    const {code,lot} = room;
+    const {code,lot,revision} = room;
     const amount = nextBid(room);
-    playBidAudio(lot,amount);
+    const prev = {lead:room.lead,price:room.price,deadline:room.deadline,raised:[...(room.raised ?? [])]};
+    playBidAudio(lot,amount,true);
+    // Optimistic UI update for zero-lag response while server remains authoritative.
+    room.lead = myId;
+    room.price = amount;
+    room.deadline = Math.min((room.deadline ?? Date.now()) + 5000,Date.now() + clockOffset + lotDuration(room));
+    room.raised = [myId];
+    renderStage();
+    renderTables();
+    renderDock();
     bidInFlight = true;
     button.setAttribute('aria-busy','true');
     try {
       const accepted = await online.command('bid',{lot,amount});
-      if (accepted && room.code === code && room.lot === lot && !$('auction-shell').hidden) showAcceptedBid();
+      if (!accepted) {
+        if (room.code === code && room.lot === lot && room.revision === revision) {
+          lastAudioBidKey = '';
+          Object.assign(room,prev);
+          renderStage();
+          renderTables();
+          renderDock();
+        }
+      } else if (room.code === code && room.lot === lot && !$('auction-shell').hidden) {
+        showAcceptedBid();
+      }
     } finally {
       bidInFlight = false;
       button.removeAttribute('aria-busy');
@@ -1333,7 +1542,7 @@ $('bid').onclick = async event => {
   const error = bid(room,myId,amount,Date.now());
   if (error) return notify(error);
   nextBot = Date.now() + 3500;
-  playBidAudio(room.lot,amount);
+  playBidAudio(room.lot,amount,true);
   render();
   showAcceptedBid();
 };
@@ -1371,12 +1580,13 @@ const online = onlineRooms({
     if (newRoom || snapshot.lot !== room.lot) {
       passed = false;
       lastTickSecond = null;
+      lastPurseWarnLot = -1;
       clearBidFeedback();
     }
     const latest = snapshot.events[0];
     const previousEvent = room.events[0]?.n;
     if (!newRoom && latest && latest.n !== previousEvent) {
-      if (latest.kind === 'bid') playBidAudio(latest.lot,latest.price);
+      if (latest.kind === 'bid') playBidAudio(latest.lot,latest.price,latest.team === team);
       if (latest.kind === 'unsold') sfx.unsold();
     }
     if (!newRoom && snapshot.chatId > lastAudioChatId) {
@@ -1408,6 +1618,7 @@ const online = onlineRooms({
       finishResults(finalSale && !reducedMotion.matches ? 3950 : 0);
     }
     render();
+    syncAmbienceState();
     if (!newRoom && !finished && latest?.n !== previousEvent) lotReaction(latest);
     if (!newRoom && !finished) {
       const trade = snapshot.events.find(event => event.kind === 'trade' && event.n > (previousEvent ?? 0));
@@ -1702,7 +1913,7 @@ setInterval(() => {
   } else if (room.status === 'bidding' && now >= nextBot) {
     nextBot = now + 2200 + Math.random()*1800;
     if (practiceBid(room,now)) {
-      playBidAudio(room.lot,room.price);
+      playBidAudio(room.lot,room.price,false);
       render();
     }
   }

@@ -119,9 +119,9 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     if (!document.hidden && (phase === 'bidding' || phase === 'result')) {
       const boundary = phase === 'bidding' ? active.room.deadline : active.room.nextAt;
       const remaining = boundary - (Date.now() + active.clockOffset);
-      regular = Math.min(350,Math.max(80,remaining + 35));
+      regular = Math.min(250,Math.max(80,remaining + 35));
     }
-    if (!document.hidden && isChatOpen()) regular = Math.min(regular,400);
+    if (!document.hidden && isChatOpen()) regular = Math.min(regular,350);
     const retry = Math.min(30000,1500 * 2 ** failedPolls);
     timer = setTimeout(poll,failedPolls ? retry : delay ?? regular);
   }
@@ -184,6 +184,7 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     for (const id of ['stats-open','sfx-toggle','auction-menu']) $(id).hidden = false;
     $('restart').hidden = !!active;
     $('chat-open').hidden = !active;
+    window.dispatchEvent(new CustomEvent('auction:hall-visibility', { detail: { visible: true } }));
   }
 
   function enter(snapshot) {
@@ -308,6 +309,7 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     $('room-home').hidden = false;
     $('auction-shell').hidden = true;
     document.body.classList.remove('in-auction');
+    window.dispatchEvent(new CustomEvent('auction:hall-visibility', { detail: { visible: false } }));
     $('panel-toggle').hidden = true;
     for (const id of ['chat-open','stats-open','sfx-toggle','auction-menu']) $(id).hidden = true;
     $('auction-menu').open = false;
