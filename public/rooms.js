@@ -15,10 +15,12 @@ function recentRooms() {
   catch { return []; }
 }
 
-async function request(path,data) {
+async function request(path,data,signal) {
   const sentAt = Date.now();
-  const response = await fetch(path,data === undefined ? {cache:'no-store',signal:AbortSignal.timeout(12000)} : {
-    method:'POST',signal:AbortSignal.timeout(12000),headers:{'Content-Type':data instanceof Blob ? (data.type || 'application/octet-stream') : 'application/json'},
+  const timeout = AbortSignal.timeout(12000);
+  const requestSignal = signal ? AbortSignal.any([signal,timeout]) : timeout;
+  const response = await fetch(path,data === undefined ? {cache:'no-store',signal:requestSignal} : {
+    method:'POST',signal:requestSignal,headers:{'Content-Type':data instanceof Blob ? (data.type || 'application/octet-stream') : 'application/json'},
     body:data instanceof Blob ? data : JSON.stringify(data)
   });
   const receivedAt = Date.now();
@@ -39,6 +41,7 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
   let active = null;
   let timer = null;
   let polling = false;
+  let activePollController = null;
   let failedPolls = 0;
   let mode = 'home';
   let auctionFormat = 'classic';
@@ -101,6 +104,13 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     onRoom(snapshot,changed);
   }
 
+  function abortPendingPoll() {
+    if (activePollController) {
+      activePollController.abort();
+      activePollController = null;
+    }
+  }
+
   function queuePoll(delay) {
     clearTimeout(timer);
     if (!active) return;
@@ -109,9 +119,9 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     if (!document.hidden && (phase === 'bidding' || phase === 'result')) {
       const boundary = phase === 'bidding' ? active.room.deadline : active.room.nextAt;
       const remaining = boundary - (Date.now() + active.clockOffset);
-      regular = Math.min(500,Math.max(80,remaining + 35));
+      regular = Math.min(350,Math.max(80,remaining + 35));
     }
-    if (!document.hidden && isChatOpen()) regular = Math.min(regular,450);
+    if (!document.hidden && isChatOpen()) regular = Math.min(regular,400);
     const retry = Math.min(30000,1500 * 2 ** failedPolls);
     timer = setTimeout(poll,failedPolls ? retry : delay ?? regular);
   }
@@ -119,10 +129,12 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
   async function poll() {
     const code = active?.room.code;
     if (!code) return;
-    if (polling) return queuePoll(300);
+    if (polling) return queuePoll(200);
     polling = true;
+    const controller = new AbortController();
+    activePollController = controller;
     try {
-      const snapshot = await request('/api/rooms/' + code + '?since=' + active.room.revision);
+      const snapshot = await request('/api/rooms/' + code + '?since=' + active.room.revision,undefined,controller.signal);
       if (active?.room.code === code) {
         failedPolls = 0;
         if (!snapshot.unchanged) apply(snapshot);
@@ -132,6 +144,7 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
         $('room-seats').removeAttribute('title');
       }
     } catch (error) {
+      if (controller.signal.aborted) return;
       if (active?.room.code === code) {
         if (error.status === 403 || error.status === 404) {
           active = null;
@@ -151,6 +164,7 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
         $('room-seats').title = 'Room progress will sync once the connection returns.';
       }
     } finally {
+      if (activePollController === controller) activePollController = null;
       polling = false;
     }
     if (active?.room.code === code) queuePoll();
@@ -167,7 +181,7 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     $('auction-shell').hidden = false;
     document.body.classList.add('in-auction');
     $('panel-toggle').hidden = false;
-    for (const id of ['stats-open','auction-menu']) $(id).hidden = false;
+    for (const id of ['stats-open','sfx-toggle','auction-menu']) $(id).hidden = false;
     $('restart').hidden = !!active;
     $('chat-open').hidden = !active;
   }
@@ -187,6 +201,7 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
 
   function goPractice() {
     clearTimeout(timer);
+    abortPendingPoll();
     active = null;
     replaceRoomUrl(null);
     renderBar();
@@ -289,11 +304,12 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
   }
 
   async function open(code=null) {
+    abortPendingPoll();
     $('room-home').hidden = false;
     $('auction-shell').hidden = true;
     document.body.classList.remove('in-auction');
     $('panel-toggle').hidden = true;
-    for (const id of ['chat-open','stats-open','auction-menu']) $(id).hidden = true;
+    for (const id of ['chat-open','stats-open','sfx-toggle','auction-menu']) $(id).hidden = true;
     $('auction-menu').open = false;
     $('resume-room').hidden = !active;
     ready = false;
@@ -318,6 +334,7 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
   async function command(name,data={}) {
     if (!active) return false;
     const code = active.room.code;
+    abortPendingPoll();
     try {
       const snapshot = await request('/api/rooms/' + code + '/' + name,data);
       if (active?.room.code === code) {
@@ -433,11 +450,12 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
   async function sendChat(data) {
     const code = active?.room.code;
     if (!code) throw new Error('Join a room before sending a message.');
+    abortPendingPoll();
     const {entry} = await request('/api/rooms/' + code + '/chat',data);
     if (active?.room.code === code) queuePoll(0);
     return entry;
   }
 
   open(invite);
-  return {command,sendChat,open,hasActiveRoom:() => !!active,refresh:() => queuePoll(0)};
+  return {command,sendChat,open,hasActiveRoom:() => !!active,refresh:() => queuePoll(0),abortPoll:abortPendingPoll};
 }

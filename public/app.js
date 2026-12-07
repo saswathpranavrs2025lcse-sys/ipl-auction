@@ -3,6 +3,7 @@ import { onlineRooms } from './rooms.js';
 import { giphyIdPattern, stickers, stickerLimit } from './stickers.js';
 import { featuredGifs, gifCategories, separateGifPacks, gifMedia, giphySearchResults } from './gifs.js';
 import { finalStandings, selectedXI, statSummary, recentStatSummary, mockStatSummary, roomPlayerRatingParts, auctionHighlights } from './scoring.js';
+import { sfx } from './sfx.js';
 
 const $ = id => document.getElementById(id);
 const gavel = '<path d="m8 13 5-5m-7 2 6-6 3 3-6 6zm5 5 6-6 3 3-6 6zm4 0 6 6M3 21h9"/>';
@@ -32,9 +33,11 @@ let room;
 let live = false;
 let tab = 'feed';
 let passed = false;
-let muted = true;
-let audio;
 let nextBot = 0;
+let lastTickSecond = null;
+let lastAudioBidKey = '';
+let lastAudioChatId = 0;
+let lastIncomingTrades = 0;
 let toastTimer;
 let clockOffset = 0;
 let seenChat = 0;
@@ -82,6 +85,10 @@ function reset() {
   saleKey = '';
   leadAnimationKey = '';
   drawnLot = null;
+  lastTickSecond = null;
+  lastAudioBidKey = '';
+  lastAudioChatId = 0;
+  lastIncomingTrades = 0;
   clearTimeout(saleTimeout);
   clearTimeout(strikeTimeout);
   $('sale-screen').hidden = true;
@@ -102,19 +109,28 @@ function startClock() {
   nextBot = Date.now() + 3700;
 }
 
-function sound(kind) {
-  if (muted || !audio || audio.state !== 'running') return;
-  const time = audio.currentTime;
-  const tone = audio.createOscillator();
-  const volume = audio.createGain();
-  tone.type = 'triangle';
-  tone.frequency.setValueAtTime(kind === 'bid' ? 620 : 116,time);
-  tone.frequency.exponentialRampToValueAtTime(kind === 'bid' ? 385 : 38,time + .15);
-  volume.gain.setValueAtTime(kind === 'bid' ? .10 : .23,time);
-  volume.gain.exponentialRampToValueAtTime(.001,time + .21);
-  tone.connect(volume).connect(audio.destination);
-  tone.start(time);
-  tone.stop(time + .22);
+function playBidAudio(lot, price) {
+  const key = room.code + ':' + lot + ':' + price;
+  if (key === lastAudioBidKey) return;
+  lastAudioBidKey = key;
+  sfx.bid(price, 2500);
+}
+
+function syncSoundControls() {
+  const isMuted = sfx.muted;
+  const menuBtn = $('sound');
+  if (menuBtn) {
+    menuBtn.textContent = isMuted ? 'Sound off' : 'Sound on';
+    menuBtn.setAttribute('aria-pressed', !isMuted);
+    menuBtn.setAttribute('aria-label', isMuted ? 'Enable auction sounds' : 'Mute auction sounds');
+  }
+  const topBtn = $('sfx-toggle');
+  if (topBtn) {
+    topBtn.textContent = isMuted ? '🔇' : '🔊';
+    topBtn.setAttribute('aria-pressed', !isMuted);
+    topBtn.setAttribute('aria-label', isMuted ? 'Enable auction sounds' : 'Mute auction sounds');
+    topBtn.title = isMuted ? 'Sound off' : 'Sound on';
+  }
 }
 
 function renderStage() {
@@ -212,6 +228,14 @@ function renderClock() {
   if (clock && room.status !== 'result') {
     if (clock.textContent !== label) clock.textContent = label;
     clock.classList.toggle('urgent',remaining > 0 && remaining <= 5000 && room.status === 'bidding');
+  }
+  if (room.status === 'bidding' && live && seconds > 0 && seconds <= 3) {
+    if (seconds !== lastTickSecond) {
+      lastTickSecond = seconds;
+      sfx.tick(seconds);
+    }
+  } else {
+    lastTickSecond = null;
   }
   const timer = $('timer');
   if (!timer) return;
@@ -404,7 +428,7 @@ function playPodium() {
       icon(result.rank === 1 ? 'trophy' : 'medal') + '</div><div class="podium-platform"></div>' +
       crest(team) + '<h2 id="podium-name">' + team[1] + '</h2><b>' + result.score.toFixed(2) +
       ' <small>/ 10</small></b></div>';
-    sound('result');
+    sfx.fanfare();
     ceremonyTimer = setTimeout(winners.length ? countdown : endPodium,result.rank === 1 ? 7000 : 4800);
   }
   countdown();
@@ -467,7 +491,7 @@ function showCompletedTrade(entry) {
     tradeCashLabel(entry.price,entry.team,entry.with) + '</p></div>';
   if ($('trades-dialog').open && [entry.team,entry.with].includes(myId)) dialog.showModal();
   else dialog.show();
-  sound('result');
+  sfx.trade();
   tradeShowcaseTimer = setTimeout(closeTradeShowcase,4000);
 }
 
@@ -608,11 +632,11 @@ function showSale(result) {
   requestAnimationFrame(() => {
     if (saleKey === key) screen.hidden = false;
   });
-  strikeTimeout = setTimeout(() => sound('result'),reducedMotion.matches ? 0 : 780);
+  strikeTimeout = setTimeout(() => sfx.gavel(),reducedMotion.matches ? 0 : 780);
   saleTimeout = setTimeout(() => { screen.hidden = true; },3850);
 }
 
-const narrowHall = matchMedia('(max-width: 820px)');
+const narrowHall = matchMedia('(max-width: 960px)');
 
 function setPanel(open) {
   panelOpen = open;
@@ -623,6 +647,7 @@ function setPanel(open) {
 function syncNavigation() {
   const chatOpen = panelOpen && tab === 'chat';
   const playersOpen = panelOpen && !chatOpen;
+  document.body.classList.toggle('drawer-open',panelOpen && narrowHall.matches);
   $('panel-toggle').setAttribute('aria-pressed',playersOpen);
   $('panel-toggle').textContent = playersOpen ? 'Hall' : 'Players';
   $('chat-open').setAttribute('aria-pressed',chatOpen);
@@ -1177,6 +1202,12 @@ $('panel-toggle').onclick = () => {
   setPanel(true);
   renderActivity();
 };
+$('drawer-close').onclick = $('drawer-backdrop').onclick = () => setPanel(false);
+document.addEventListener('keydown',event => {
+  if (event.key === 'Escape' && panelOpen && narrowHall.matches && !document.querySelector('dialog[open]')) {
+    setPanel(false);
+  }
+});
 $('chat-open').onclick = () => {
   if (narrowHall.matches && panelOpen && tab === 'chat') {
     tab = 'feed';
@@ -1238,22 +1269,17 @@ $('team-picker').onclick = event => {
 for (const button of document.querySelectorAll('dialog .close')) button.onclick = () => button.closest('dialog').close();
 $('start').onclick = () => { $('setup-dialog').close(); reset(); notify('Your new auction is ready.'); };
 $('restart').onclick = () => shared() ? online.open() : openSetup();
-$('sound').onclick = async () => {
-  muted = !muted;
-  if (!muted) {
-    try {
-      audio ??= new AudioContext();
-      await audio.resume();
-    } catch {
-      muted = true;
-      notify('Audio is unavailable on this device.');
-    }
+async function handleSoundToggle() {
+  try {
+    await sfx.toggleMute();
+  } catch (error) {
+    notify(error.message);
   }
-  $('sound').textContent = muted ? 'Sound off' : 'Sound on';
-  $('sound').setAttribute('aria-pressed',!muted);
-  $('sound').setAttribute('aria-label',muted ? 'Enable auction sounds' : 'Mute auction sounds');
-  sound('bid');
-};
+  syncSoundControls();
+}
+$('sound').onclick = handleSoundToggle;
+$('sfx-toggle').onclick = handleSoundToggle;
+syncSoundControls();
 
 function clearBidFeedback() {
   clearTimeout(bidFeedbackTimer);
@@ -1289,10 +1315,12 @@ $('bid').onclick = async event => {
   pressBid(button);
   if (shared()) {
     const {code,lot} = room;
+    const amount = nextBid(room);
+    playBidAudio(lot,amount);
     bidInFlight = true;
     button.setAttribute('aria-busy','true');
     try {
-      const accepted = await online.command('bid',{lot,amount:nextBid(room)});
+      const accepted = await online.command('bid',{lot,amount});
       if (accepted && room.code === code && room.lot === lot && !$('auction-shell').hidden) showAcceptedBid();
     } finally {
       bidInFlight = false;
@@ -1301,10 +1329,11 @@ $('bid').onclick = async event => {
     return;
   }
   startClock();
-  const error = bid(room,myId,nextBid(room),Date.now());
+  const amount = nextBid(room);
+  const error = bid(room,myId,amount,Date.now());
   if (error) return notify(error);
   nextBot = Date.now() + 3500;
-  sound('bid');
+  playBidAudio(room.lot,amount);
   render();
   showAcceptedBid();
 };
@@ -1333,17 +1362,32 @@ const online = onlineRooms({
       tab = 'feed';
       setPanel(false);
       seenChat = snapshot.chatId;
+      lastAudioChatId = snapshot.chatId;
+      lastAudioBidKey = '';
+      lastTickSecond = null;
+      lastIncomingTrades = (snapshot.trades ?? []).filter(offer =>
+        offer.stage === 'counter' ? offer.from === team : offer.to === team).length;
     }
     if (newRoom || snapshot.lot !== room.lot) {
       passed = false;
+      lastTickSecond = null;
       clearBidFeedback();
     }
     const latest = snapshot.events[0];
     const previousEvent = room.events[0]?.n;
     if (!newRoom && latest && latest.n !== previousEvent) {
-      if (latest.kind === 'bid') sound('bid');
-      if (latest.kind === 'unsold') sound('result');
+      if (latest.kind === 'bid') playBidAudio(latest.lot,latest.price);
+      if (latest.kind === 'unsold') sfx.unsold();
     }
+    if (!newRoom && snapshot.chatId > lastAudioChatId) {
+      const newestChat = snapshot.chat.at(-1);
+      if (newestChat && newestChat.team !== team) sfx.chat();
+      lastAudioChatId = snapshot.chatId;
+    }
+    const nextIncomingTrades = (snapshot.trades ?? []).filter(offer =>
+      offer.stage === 'counter' ? offer.from === team : offer.to === team).length;
+    if (!newRoom && nextIncomingTrades > lastIncomingTrades) sfx.trade();
+    lastIncomingTrades = nextIncomingTrades;
     const finished = snapshot.status === 'finished' && room.status !== 'finished';
     const finalSale = !newRoom && finished && snapshot.results.length > room.results.length;
     if (newRoom) {
@@ -1646,7 +1690,7 @@ setInterval(() => {
   const now = Date.now();
   if (advance(room,now)) {
     if (room.status === 'result') {
-      if (!room.lead) sound('result');
+      if (!room.lead) sfx.unsold();
       lotReaction(room.events[0]);
     }
     if (room.status === 'finished') finishResults();
@@ -1658,9 +1702,9 @@ setInterval(() => {
   } else if (room.status === 'bidding' && now >= nextBot) {
     nextBot = now + 2200 + Math.random()*1800;
     if (practiceBid(room,now)) {
-      sound('bid');
+      playBidAudio(room.lot,room.price);
       render();
     }
   }
   renderClock();
-},125);
+},100);

@@ -5,10 +5,13 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "dev": "node scripts/dev.mjs",
-    "test": "node scripts/room-check.mjs"
+    "test": "node scripts/room-check.mjs",
+    "test:responsive": "node scripts/responsive-check.mjs",
+    "test:all": "npm run build && npm test && npm run test:responsive"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.2"
   },
   "dependencies": {
     "@vercel/blob": "^2.9.0"

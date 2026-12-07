@@ -6,9 +6,11 @@
 <meta name="theme-color" content="#0b1017">
 <meta name="description" content="Take a franchise seat and bid for cricketers in an interactive auction hall.">
 <title>The Auction Floor</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23efbd70' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m14 7 3 3M8 13l3 3m-2-2 5-5m-7 2 6-6 3 3-6 6zm6 6 6-6-3-3-6 6zm-1-3 7 7M3 21h9'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./style.css">
 <link rel="stylesheet" href="./interface.css">
 <link rel="stylesheet" href="./venue.css">
+<link rel="stylesheet" href="./responsive.css">
 <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -23,6 +25,7 @@
       <button id="panel-toggle" type="button" class="secondary" aria-pressed="false" hidden>Players</button>
       <button id="chat-open" type="button" class="secondary" aria-pressed="false" hidden><span id="chat-label">Chat</span><span id="chat-open-unread" class="unread-dot" aria-label="Unread messages" hidden></span></button>
       <button id="stats-open" class="secondary" type="button" hidden aria-label="Auction stats" aria-haspopup="dialog"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16M8 16v-4m5 4V7m5 9v-6"/></svg><span>Stats</span></button>
+      <button id="sfx-toggle" class="secondary" type="button" hidden aria-pressed="true" aria-label="Mute auction sounds" title="Sound on">🔊</button>
       <details class="auction-menu" id="auction-menu" hidden>
         <summary class="secondary">More <span aria-hidden="true">⌄</span></summary>
         <div class="auction-menu-items">
@@ -105,7 +108,7 @@
       </section>
     </section>
     <aside class="activity" aria-label="Auction information">
-      <div class="panel-head"><h2>Room activity</h2></div>
+      <div class="panel-head"><h2>Room activity</h2><button id="drawer-close" class="icon-button drawer-close" type="button" aria-label="Close room activity">×</button></div>
       <div class="tabs" aria-label="Information view"><button id="feed-tab" aria-pressed="true">Auction</button><button id="pool-tab" aria-pressed="false">Upcoming</button><button id="squad-tab" aria-pressed="false">Squad</button><button type="button" id="trades-open" aria-haspopup="dialog" hidden>Trade</button></div>
       <div id="report-tools" class="report-tools"><label for="report-view" class="sr-only">Auction report</label><select id="report-view"><option value="feed">Live feed</option><option value="sold">Sold players</option><option value="unsold">Unsold players</option><option value="teams">Team balances</option></select></div>
       <div id="pool-tools" class="pool-tools" hidden><label for="player-search" class="sr-only">Search upcoming players</label><input id="player-search" type="search" placeholder="Search by player name" autocomplete="off"></div>
@@ -131,6 +134,7 @@
       <div class="upcoming" id="upcoming"></div>
     </aside>
   </div>
+  <div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true"></div>
   <section class="dock" aria-label="Your bidding controls">
     <div id="my-table" class="my-table"></div>
     <div id="my-stats" class="my-stats"></div>
