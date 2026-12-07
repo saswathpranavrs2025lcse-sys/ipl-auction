@@ -1,4 +1,4 @@
-import { teams, orderedPool, canRequestFinish, format, isMock, mockSquadLimit } from './game.js';
+import { teams, orderedPool, canRequestFinish, format, isMock, isClassic, classicFormat, mockSquadLimit } from './game.js';
 
 import { mockFormat, mockTeams } from './mock-auction.js';
 
@@ -77,7 +77,8 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     $('whatsapp-invite').href = 'https://wa.me/?text=' + encodeURIComponent(text);
     const seated = Object.keys(room.seats).length;
     $('room-seats').textContent = seated + '/' + seatsTotal + ' seated' +
-      (isMock(room) ? ' · 2026 Mock Auction' : '') +
+      (isMock(room) ? ' · 2026 Mock Auction' : isClassic(room) ? ' · Classic Legends' : '') +
+      (room.speed && room.speed !== 1 ? ' · ' + room.speed + 'x' : '') +
       (active.spectator ? ' · Spectating' : '') + (room.status === 'waiting' && seated < 2 ? ' · 2 to start' : '');
     $('settings-open').hidden = !isHost || room.status !== 'waiting';
     $('host-action').disabled = room.status === 'waiting' && Object.keys(room.seats).length < 2;
@@ -218,11 +219,14 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     const hosting = mode === 'create';
     const home = mode === 'home';
     const mock = hosting ? auctionFormat === mockFormat : isMock(lookup);
+    const legends = hosting ? auctionFormat === classicFormat : isClassic(lookup);
     $('room-landing').hidden = $('room-recent').hidden = !home;
     $('room-guest').hidden = home;
     $('rooms-title').textContent = home ? 'Create or join a room' : hosting ? 'Host auction' : 'Join auction';
     $('auction-format').hidden = !hosting;
-    $('room-format-note').hidden = !mock || mode !== 'join';
+    $('room-format-note').hidden = (!mock && !legends) || mode !== 'join';
+    if (legends) $('room-format-note').textContent = 'Classic Legends · Fantasy historical auction (180 IPL icons)';
+    else if (mock) $('room-format-note').textContent = '2026 Mock Auction · Official IPL 2027 starting squads and purses';
     $('room-lookup').hidden = mode !== 'join';
     const canWatch = mode === 'join' && lookup?.canSpectate;
     $('watch-room').hidden = !canWatch;
@@ -424,9 +428,13 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     const form = $('settings-form');
     form.elements.squad.value = active.room.settings.squad ?? 15;
     const mock = isMock(active.room);
+    const legends = isClassic(active.room);
     $('mystery-setting').hidden = orderedPool(active.room);
     $('mock-settings-note').hidden = !mock;
     form.querySelectorAll('[data-classic-setting]').forEach(control => { control.hidden = mock; });
+    form.querySelectorAll('[data-legends-setting]').forEach(control => { control.hidden = !legends; });
+    form.querySelectorAll('[data-legends-option]').forEach(opt => { opt.hidden = !legends; opt.disabled = !legends; });
+    if (!legends && Number(form.elements.squad.value) > 15) form.elements.squad.value = '15';
     for (const [key,value] of Object.entries(active.room.settings)) {
       const control = form.elements.namedItem(key);
       if (!control) continue;
@@ -440,8 +448,13 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     const form = event.currentTarget;
     const submit = form.querySelector('button[type=submit]');
     submit.disabled = true;
-    const {seconds,purse,mystery,bonus,squad} = form.elements;
-    if (await command('settings',{seconds:Number(seconds.value),purse:Number(purse.value),mystery:mystery.checked,bonus:bonus.checked,squad:Number(squad.value)})) {
+    const {seconds,purse,mystery,bonus,squad,overseas,poolSize} = form.elements;
+    const payload = {seconds:Number(seconds.value),purse:Number(purse.value),mystery:mystery.checked,bonus:bonus.checked,squad:Number(squad.value)};
+    if (isClassic(active.room)) {
+      payload.overseas = Number(overseas.value);
+      payload.poolSize = Number(poolSize.value);
+    }
+    if (await command('settings',payload)) {
       $('settings-dialog').close();
       notify('Auction settings saved.');
     }

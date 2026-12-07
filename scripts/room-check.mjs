@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { localDatabase } from './database.mjs';
 import worker from '../dist/server/index.js';
-import { advance, balance, roster, bid as placeBid, currentPool, currentRatingVersion, lotCount, makeRoom, nextBid, playerAt, players, squadLimit, teams, overseasCount } from '../public/game.js';
+import { advance, auctionSpeed, balance, bidExtension, classicFormat, lotCount, makeRoom, nextBid, nextLot, overseasCount, overseasLimit, playerAt, players, restartLot, roster, setSpeed, skipLot, squadLimit, teams, currentPool, currentRatingVersion, bid as placeBid } from '../public/game.js';
+import { classicPlayers } from '../public/classic-players.js';
 
 import { gifCategories, featuredGifs, giphySearchResults } from '../public/gifs.js';
-import { bestXI, selectedXI, finalStandings, auctionHighlights, playerRating, playerRatingParts, iplMarketPrice, recentStatSummary, roomPlayerRatingParts } from '../public/scoring.js';
+import { bestXI, selectedXI, finalStandings, auctionHighlights, careerBreakdown, playerRating, playerRatingParts, playerTeamFit, iplMarketPrice, recentStatSummary, roomPlayerRatingParts, teamCombinationAnalysis, threeSeasonBreakdown } from '../public/scoring.js';
 
 import { mockFormat } from '../public/mock-auction.js';
 
@@ -589,7 +590,7 @@ assert.equal(lineup.entries.length,11);
 assert.equal(lineup.valid,true);
 assert.ok(lineup.score > 0 && lineup.score <= 10);
 assert.ok(lineup.playerPoints <= 6 && lineup.composition <= 4);
-assert.ok(Math.abs(lineup.playerPoints - .6 * lineup.entries.reduce((sum,entry) => sum + playerRating(entry.player),0)/11) < 1e-9);
+assert.ok(Math.abs(lineup.playerPoints - .6 * lineup.entries.reduce((sum,entry) => sum + roomPlayerRatingParts(gradeRoom,entry.player).total,0)/11) < 1e-9);
 assert.equal(lineup.score,lineup.playerPoints + lineup.composition);
 assert.equal(lineup.attack.length,5);
 assert.equal(lineup.compositionParts.reduce((sum,[,,max]) => sum+max,0).toFixed(2),'4.00');
@@ -675,3 +676,92 @@ assert.equal(placeBid(serverMock,'BLR',playerAt(serverMock)[3],Date.now()),'Your
 serverMock.lot = serverMock.order.findIndex((_,lot) => playerAt(serverMock,lot)[1] === 'India');
 assert.equal(placeBid(serverMock,'BLR',playerAt(serverMock)[3],Date.now()),undefined);
 console.log('Passed mock shortlist, authentic purses and retentions, team selection, fixed roster settings and overseas bid cap.');
+
+// Classic mode, configurable setup, host speed/skip/restart controls, 3-season & team-combo checks
+assert.equal(classicPlayers.length,180);
+assert.equal(new Set(classicPlayers.map(player => player[0])).size,180);
+const classicHost = await guest();
+const classicFriend = await guest();
+const classicCreation = await call('/api/rooms',{cookie:classicHost,data:{name:'Classic Host',team:'CHE',format:classicFormat}});
+assert.equal(classicCreation.status,201);
+let classicRoom = (await classicCreation.json()).room;
+const classicPath = '/api/rooms/' + classicRoom.code;
+assert.equal(classicRoom.pool,classicFormat);
+assert.equal(classicRoom.upcoming.length,180);
+assert.equal(overseasLimit(classicRoom),8);
+assert.equal(squadLimit(classicRoom),15);
+assert.equal((await call(classicPath+'/join',{cookie:classicFriend,data:{name:'Classic Friend',team:'MUM'}})).status,200);
+assert.equal((await call(classicPath+'/settings',{cookie:classicFriend,data:{purse:12000}})).status,403);
+const classicSettingsRes = await call(classicPath+'/settings',{cookie:classicHost,data:{
+  seconds:15,purse:12000,squad:25,overseas:6,poolSize:120,bonus:false,mystery:false
+}});
+assert.equal(classicSettingsRes.status,200);
+classicRoom = (await classicSettingsRes.json()).room;
+assert.equal(balance(classicRoom,'CHE'),12000);
+assert.equal(squadLimit(classicRoom),25);
+assert.equal(overseasLimit(classicRoom),6);
+assert.equal(classicRoom.upcoming.length,120);
+
+classicRoom = (await (await call(classicPath+'/start',{cookie:classicHost,data:{}})).json()).room;
+assert.equal(classicRoom.status,'bidding');
+assert.equal((await call(classicPath+'/speed',{cookie:classicFriend,data:{speed:2}})).status,403);
+assert.equal((await call(classicPath+'/speed',{cookie:classicHost,data:{speed:5}})).status,400);
+classicRoom = (await (await call(classicPath+'/speed',{cookie:classicHost,data:{speed:2}})).json()).room;
+assert.equal(classicRoom.speed,2);
+assert.equal(auctionSpeed(classicRoom),2);
+assert.equal(bidExtension(classicRoom),2500);
+
+const firstLot = classicRoom.lot;
+assert.equal((await call(classicPath+'/restartLot',{cookie:classicFriend,data:{lot:firstLot}})).status,403);
+classicRoom = (await (await call(classicPath+'/restartLot',{cookie:classicHost,data:{lot:firstLot}})).json()).room;
+assert.equal(classicRoom.lot,firstLot);
+assert.equal(classicRoom.events[0].kind,'restartLot');
+
+assert.equal((await call(classicPath+'/skip',{cookie:classicFriend,data:{lot:firstLot}})).status,403);
+classicRoom = (await (await call(classicPath+'/skip',{cookie:classicHost,data:{lot:firstLot}})).json()).room;
+assert.equal(classicRoom.lot,firstLot + 1);
+assert.equal(classicRoom.results.length,0);
+assert.equal(classicRoom.skipped.length,1);
+assert.equal(classicRoom.events[1].kind,'skip');
+
+classicRoom = (await (await call(classicPath+'/pause',{cookie:classicHost,data:{}})).json()).room;
+assert.equal(classicRoom.status,'paused');
+assert.equal((await call(classicPath+'/nextLot',{cookie:classicHost,data:{}})).status,409);
+assert.equal((await call(classicPath+'/nextLot',{cookie:classicFriend,data:{}})).status,403);
+classicRoom = (await (await call(classicPath+'/resume',{cookie:classicHost,data:{}})).json()).room;
+assert.equal(classicRoom.status,'bidding');
+
+// Verify local skip -> reauction return round & nextLot during result phase
+const localSkipRoom = makeRoom('777888','practice','CHE','Host',1000,classicFormat);
+localSkipRoom.status = 'bidding';
+localSkipRoom.deadline = 11000;
+const skippedLot = localSkipRoom.lot;
+assert.equal(skipLot(localSkipRoom,1500),null);
+assert.deepEqual(localSkipRoom.skippedLots,[localSkipRoom.order[skippedLot]]);
+assert.equal(localSkipRoom.results.length,0);
+localSkipRoom.lot = localSkipRoom.order.length - 1;
+localSkipRoom.status = 'result';
+assert.equal(nextLot(localSkipRoom,2500),null);
+assert.equal(localSkipRoom.status,'bidding');
+assert.ok(localSkipRoom.reauctionStart != null);
+assert.equal(playerAt(localSkipRoom)[0],playerAt(localSkipRoom,skippedLot)[0]);
+
+// Verify verified 3-season Cricsheet stats, career breakdown, team combo & qualitative fit
+const kohliPlayer = players.find(player => player[0] === 'Virat Kohli');
+const kohli3s = threeSeasonBreakdown(kohliPlayer);
+assert.deepEqual(kohli3s.seasons.map(s => s.year),['2024','2025','2026']);
+assert.equal(kohli3s.hasIPL,true);
+assert.ok(kohli3s.combined.matches > 0 && kohli3s.combined.bat.runs > 0);
+const guest3s = threeSeasonBreakdown(['Guest Trial','India','Batter',30,0,0,null,'GUEST']);
+assert.equal(guest3s.hasIPL,false);
+assert.ok(guest3s.seasons.every(s => !s.participated));
+const kohliCareer = careerBreakdown(kohliPlayer);
+assert.ok(kohliCareer.seasonsPlayed >= 15 && kohliCareer.bat.runs > 7000);
+const combo = teamCombinationAnalysis(gradeRoom,'CHE');
+assert.equal(combo.dimensions.length,12);
+assert.equal(combo.xiValid,false);
+assert.ok(combo.summary.length > 0);
+const fit = playerTeamFit(gradeRoom,'CHE',kohliPlayer);
+assert.ok(['Critical squad requirement','Excellent team fit','Good team fit','Optional purchase','Low priority'].includes(fit.label));
+assert.ok(fit.reason.length > 0);
+console.log('Passed Classic mode, configurable setup, host speed/skip/restart/next controls, 3-season Cricsheet stats, and team fit analysis.');

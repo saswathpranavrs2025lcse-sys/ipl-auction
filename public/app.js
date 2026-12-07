@@ -1,8 +1,8 @@
-import { teams, poolFor, lotCount, lotSet, playerCategory, duration, lotDuration, lotBase, mysteryLot, playerAt, squadLimit, tradeLimit, tradeLots, canTrade, canRequestFinish, earnedBonus, format, makeRoom, balance, roster, nextBid, bid, advance, practiceBid, isMock, overseasCount, mockOverseasLimit } from './game.js';
+import { teams, poolFor, lotCount, lotSet, playerCategory, duration, lotDuration, bidExtension, lotBase, mysteryLot, playerAt, squadLimit, tradeLimit, tradeLots, canTrade, canRequestFinish, earnedBonus, format, makeRoom, balance, roster, nextBid, bid, advance, practiceBid, isMock, isClassic, classicFormat, auctionSpeed, setSpeed, skipLot, restartLot, nextLot, requestFinish, overseasCount, overseasLimit } from './game.js';
 import { onlineRooms } from './rooms.js';
 import { giphyIdPattern, stickers, stickerLimit } from './stickers.js';
 import { featuredGifs, gifCategories, separateGifPacks, gifMedia, giphySearchResults } from './gifs.js';
-import { bowlingStyle, finalStandings, selectedXI, statSummary, recentStatSummary, mockStatSummary, roomPlayerRatingParts, auctionHighlights } from './scoring.js';
+import { bowlingStyle, finalStandings, selectedXI, statSummary, recentStatSummary, mockStatSummary, threeSeasonBreakdown, careerBreakdown, teamCombinationAnalysis, playerTeamFit, auctionHighlights } from './scoring.js';
 import { sfx } from './sfx.js';
 
 const $ = id => document.getElementById(id);
@@ -28,6 +28,7 @@ const color = team => 'style="--team:' + team[2] + '"';
 const stat = (label,value) => '<div><small>' + label + '</small><strong>' + value + '</strong></div>';
 let myId = 'CHE';
 let selected = myId;
+let practiceFormat = 'classic';
 let inspected = null;
 let room;
 let live = false;
@@ -41,7 +42,7 @@ let lastIncomingTrades = 0;
 let lastIntroKey = '';
 let lastPurseWarnLot = -1;
 let stageLotKey = '';
-let hallVisible = false;
+let skipConfirmOpen = false;
 let toastTimer;
 let clockOffset = 0;
 let seenChat = 0;
@@ -96,12 +97,13 @@ function reset() {
   lastIntroKey = '';
   lastPurseWarnLot = -1;
   stageLotKey = '';
+  skipConfirmOpen = false;
   clearTimeout(saleTimeout);
   clearTimeout(strikeTimeout);
   $('sale-screen').hidden = true;
   resetResults();
   myId = selected;
-  room = makeRoom('PRACTICE','practice',myId,'You',Date.now());
+  room = makeRoom('PRACTICE','practice',myId,'You',Date.now(),practiceFormat);
   live = false;
   passed = false;
   tab = 'feed';
@@ -112,8 +114,8 @@ function reset() {
 function startClock() {
   if (live) return;
   live = true;
-  room.deadline = Date.now() + duration;
-  nextBot = Date.now() + 3700;
+  room.deadline = Date.now() + lotDuration(room);
+  nextBot = Date.now() + Math.round(3700 / auctionSpeed(room));
 }
 
 function playBidAudio(lot, price, isMine = false) {
@@ -122,12 +124,6 @@ function playBidAudio(lot, price, isMine = false) {
   lastAudioBidKey = key;
   if (isMine) sfx.bidConfirm(price, 2500);
   else sfx.rivalBid(price, 2500);
-}
-
-function syncAmbienceState() {
-  const inShell = hallVisible && !$('auction-shell').hidden;
-  const activeAuction = inShell && room && !['finished'].includes(room.status);
-  sfx.setHallActive(activeAuction);
 }
 
 function syncSoundControls() {
@@ -148,8 +144,8 @@ function syncSoundControls() {
   }
   const muteSwitch = $('sound-mute-switch');
   if (muteSwitch) muteSwitch.checked = isMuted;
-  for (const ch of ['sfx', 'ambience', 'voice']) {
-    const pct = Math.round(settings[ch] * 100);
+  for (const ch of ['bids', 'countdown', 'announcements']) {
+    const pct = Math.round((settings[ch] ?? 0.8) * 100);
     const slider = $('vol-' + ch);
     const readout = $('vol-' + ch + '-val');
     if (slider) slider.value = String(pct);
@@ -213,6 +209,102 @@ function lotStatusInfo(status, team, mystery, remainingMs) {
   return ['ON THE BLOCK', 'live'];
 }
 
+function fitTone(label) {
+  if (label === 'Critical squad requirement') return 'critical';
+  if (label === 'Excellent team fit') return 'excellent';
+  if (label === 'Good team fit') return 'good';
+  if (label === 'Optional purchase') return 'optional';
+  return 'low';
+}
+
+function battingTableHtml(rows) {
+  return '<div class="stats-table-wrap"><table class="ipl-stats-table"><thead><tr>' +
+    '<th>Season</th><th>M</th><th>Inns</th><th>Runs</th><th>Avg</th><th>SR</th><th>HS</th><th>50s</th><th>100s</th><th>4s</th><th>6s</th>' +
+    '</tr></thead><tbody>' + rows.map(({ label, bat, na, total }) => {
+      if (na || !bat) {
+        return '<tr' + (total ? ' class="total-row"' : '') + '><td>' + esc(label) + '</td><td colspan="10" class="na-cell">' +
+          (na ? 'N/A (Did not participate)' : 'No batting innings') + '</td></tr>';
+      }
+      return '<tr' + (total ? ' class="total-row"' : '') + '><td>' + esc(label) + '</td><td>' + bat.matches + '</td><td>' + bat.innings +
+        '</td><td>' + bat.runs + '</td><td>' + bat.avg + '</td><td>' + bat.sr + '</td><td>' + bat.hsText + '</td><td>' +
+        bat.fifties + '</td><td>' + bat.hundreds + '</td><td>' + bat.fours + '</td><td>' + bat.sixes + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+
+function bowlingTableHtml(rows) {
+  return '<div class="stats-table-wrap"><table class="ipl-stats-table"><thead><tr>' +
+    '<th>Season</th><th>M</th><th>Overs</th><th>Wkts</th><th>Avg</th><th>Econ</th><th>SR</th><th>Best</th><th>4W</th><th>5W</th>' +
+    '</tr></thead><tbody>' + rows.map(({ label, bowl, na, total }) => {
+      if (na || !bowl) {
+        return '<tr' + (total ? ' class="total-row"' : '') + '><td>' + esc(label) + '</td><td colspan="9" class="na-cell">' +
+          (na ? 'N/A (Did not participate)' : 'Did not bowl') + '</td></tr>';
+      }
+      return '<tr' + (total ? ' class="total-row"' : '') + '><td>' + esc(label) + '</td><td>' + bowl.matches + '</td><td>' + bowl.overs +
+        '</td><td>' + bowl.wickets + '</td><td>' + bowl.avg + '</td><td>' + bowl.econ + '</td><td>' + bowl.sr + '</td><td>' +
+        bowl.best + '</td><td>' + bowl.fourWkts + '</td><td>' + bowl.fiveWkts + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+
+function openPlayerStats(player) {
+  if (!player) return;
+  const recent = threeSeasonBreakdown(player);
+  const career = careerBreakdown(player);
+  const classicMode = isClassic(room);
+  const teamTag = recent.recentTeam || player[8] || 'IPL Pool';
+  $('player-stats-header').innerHTML = '<div class="player-stats-hero">' + playerPortrait(player) +
+    '<div><h2 id="player-stats-title">' + esc(player[0]) + '</h2>' +
+    '<p class="player-meta">' + esc([player[1], roleStyleLabel(player), 'Recent team: ' + teamTag].join(' · ')) + '</p>' +
+    '<span class="stats-mode-tag">' + (classicMode ? 'Classic Legends · Fantasy Historical Mode (IPL 2008–2026)' :
+      'Regular Mode · Latest 3 Completed IPL Seasons (2024–2026)') + '</span></div></div>';
+
+  const fit = myId ? playerTeamFit(room, myId, player) : null;
+  const fitBanner = fit ? '<div class="stats-trend-note"><span class="fit-pill" data-fit="' + fitTone(fit.label) + '">' +
+    esc(fit.label) + '</span> ' + esc(fit.reason) + '</div>' : '';
+
+  const batRows = recent.seasons.map(s => ({ label: 'IPL ' + s.year, na: !s.participated, bat: s.line?.bat }));
+  if (recent.combined) batRows.push({ label: '2024–26 Combined', bat: recent.combined.bat, total: true });
+  const bowlRows = recent.seasons.map(s => ({ label: 'IPL ' + s.year, na: !s.participated, bowl: s.line?.bowl }));
+  if (recent.combined) bowlRows.push({ label: '2024–26 Combined', bowl: recent.combined.bowl, total: true });
+
+  let careerHtml = '';
+  if (classicMode && career) {
+    careerHtml = '<h3 class="list-heading">IPL Career Summary (2008–2026 · ' + career.seasonsPlayed + ' seasons)</h3>' +
+      battingTableHtml([{ label: 'Career Batting', bat: career.bat, total: true }]) +
+      bowlingTableHtml([{ label: 'Career Bowling', bowl: career.bowl, total: true }]);
+  }
+
+  const noIplNote = !recent.hasIPL
+    ? '<p class="empty">IPL match records unavailable for this player (no IPL appearances recorded in Cricsheet; non-IPL T20 figures are not mixed here).</p>'
+    : '';
+
+  $('player-stats-body').innerHTML = fitBanner +
+    '<div class="stats-trend-note"><strong>Performance trend:</strong> ' + esc(recent.trend) + '</div>' +
+    noIplNote + careerHtml +
+    '<h3 class="list-heading">Last 3 Completed IPL Seasons — Batting (2024, 2025, 2026)</h3>' + battingTableHtml(batRows) +
+    '<h3 class="list-heading">Last 3 Completed IPL Seasons — Bowling (2024, 2025, 2026)</h3>' + bowlingTableHtml(bowlRows);
+
+  $('player-stats-dialog').showModal();
+}
+
+function stageStatsSnippet(player) {
+  if (!player) return '';
+  if (isMock(room)) return mockStatSummary(player);
+  if (isClassic(room)) {
+    const career = careerBreakdown(player);
+    if (!career) return 'Career IPL records unavailable';
+    const parts = [career.matches + ' IPL matches (' + career.seasonsPlayed + ' seasons)'];
+    if (career.bat) parts.push(career.bat.runs + ' runs · Avg ' + career.bat.avg + ' · SR ' + career.bat.sr);
+    if (career.bowl) parts.push(career.bowl.wickets + ' wkts · Econ ' + career.bowl.econ);
+    return parts.join(' · ');
+  }
+  const recent = threeSeasonBreakdown(player);
+  if (!recent.combined) return 'No IPL appearances in 2024–2026';
+  const parts = ['2024–26: ' + recent.combined.matches + 'M'];
+  if (recent.combined.bat) parts.push(recent.combined.bat.runs + 'R · SR ' + recent.combined.bat.sr);
+  if (recent.combined.bowl) parts.push(recent.combined.bowl.wickets + 'W · Econ ' + recent.combined.bowl.econ);
+  return parts.join(' · ');
+}
+
 function renderStage() {
   const status = room.status;
   const liveBid = live && status === 'bidding';
@@ -224,7 +316,7 @@ function renderStage() {
   if (status === 'waiting') {
     stageLotKey = '';
     const seats = Object.keys(room.seats).length;
-    $('stage').innerHTML = '<div class="stage-board lobby-stage"><h2>' + (isMock(room) ? '2026 Mock Auction' : 'Auction lobby') + '</h2>' +
+    $('stage').innerHTML = '<div class="stage-board lobby-stage"><h2>' + (isMock(room) ? '2026 Mock Auction' : isClassic(room) ? 'Classic Legends (Fantasy)' : 'Auction lobby') + '</h2>' +
       '<p class="player-meta">' + seats + ' of ' + teams.length + ' franchises seated</p>' +
       '<p class="stage-note">' + (seats < 2 ? 'Invite one more manager to start bidding.' :
         'Bidding begins when the host starts the auction.') + '</p></div>';
@@ -295,16 +387,19 @@ function renderStage() {
   }
   stageLotKey = key;
 
-  const meta = player ? [country,roleStyleLabel(player),player[8] ? 'Prev. ' + player[8] : ''].filter(Boolean).join(' · ') :
+  const recentTeam = player ? (threeSeasonBreakdown(player).recentTeam || player[8]) : '';
+  const meta = player ? [country,roleStyleLabel(player),recentTeam ? 'Recent: ' + recentTeam : ''].filter(Boolean).join(' · ') :
     'Revealed when this lot closes';
   const inReplay = room.reauctionStart != null && room.lot >= room.reauctionStart;
   const roundStart = inReplay ? room.reauctionStart : 0;
   const lot = 'Lot ' + (room.lot + 1 - roundStart) + ' / ' + (lotCount(room) - roundStart);
   const category = [lotSet(room,room.lot,player),player?.[7] && playerCategory(player)].filter(Boolean).join(' · ');
-  const rating = player ? roomPlayerRatingParts(room,player) : null;
-  const scoutLine = player ? (isMock(room) ? mockStatSummary(player) : player[6] ? statSummary(player) : recentStatSummary(player)) : '';
-  const scoutHtml = player ? '<div class="stage-scout"><span class="stage-rating">★ ' + rating.total.toFixed(1) + ' / 10' +
-    (rating.provisional ? ' · Prov.' : '') + '</span><span class="stage-form">' + esc(scoutLine) + '</span></div>' : '';
+  const fit = player && myId ? playerTeamFit(room,myId,player) : null;
+  const scoutLine = stageStatsSnippet(player);
+  const scoutHtml = player ? '<div class="stage-scout">' +
+    (fit ? '<span class="fit-pill" data-fit="' + fitTone(fit.label) + '" title="' + esc(fit.reason) + '">' + esc(fit.label) + '</span>' : '') +
+    '<button type="button" id="stage-stats-btn" class="stage-stats-btn">Season stats</button>' +
+    '<span class="stage-form">' + esc(scoutLine) + '</span></div>' : '';
   const timerLabel = closed ? 'Lot status' : status === 'paused' ? 'Timer paused' : 'Time left';
 
   $('stage').innerHTML = '<div class="stage-board' + (isNewIntro ? ' stage-intro' : '') + '"><div class="stage-set"><span>' + lot + '</span><span>' + esc(category) +
@@ -315,6 +410,9 @@ function renderStage() {
     '<div><small>Base price</small><strong>' + base + '</strong><small id="stage-next-bid" class="next-bid-hint">' + (closed ? '' : 'Next: ' + nextAmount) + '</small></div>' +
     '<div class="stage-clock"><span>' + timerLabel + '</span><strong id="clock">' + (closed ? 'Closed' : '—') +
     '</strong></div></div>' + (closed ? '' : '<div class="timer-bar"><span id="timer"></span></div>') + '</div>';
+  if (player && $('stage-stats-btn')) {
+    $('stage-stats-btn').onclick = () => openPlayerStats(player);
+  }
 }
 
 function renderLotDraw() {
@@ -340,7 +438,7 @@ function renderLotDraw() {
   $('draw-lot').textContent = 'Lot ' + (room.lot + 1);
   $('draw-player').textContent = playerAt(room)?.[0] ?? 'Mystery player';
   overlay.hidden = false;
-  drawTimeout = setTimeout(() => { overlay.hidden = true; },1050);
+  drawTimeout = setTimeout(() => { overlay.hidden = true; },Math.round(1050 / auctionSpeed(room)));
 }
 
 function renderClock() {
@@ -401,8 +499,9 @@ function renderTables() {
     table.dataset.mine = id === myId;
     table.dataset.leading = isLeading;
     table.dataset.open = shared() && !Object.hasOwn(room.seats,id);
+    const osLimit = overseasLimit(room);
     table.title = teamById[id][1] + ' · ' + format(purseLeft) + ' · ' + count + '/' + limit + ' players' +
-      (mock ? ' · ' + overseas + '/' + mockOverseasLimit + ' overseas' : overseas ? ' · ' + overseas + ' overseas' : '');
+      (osLimit != null ? ' · ' + overseas + '/' + osLimit + ' overseas' : overseas ? ' · ' + overseas + ' overseas' : '');
     table.setAttribute('aria-label',teamById[id][1] + ' table, ' + format(purseLeft) + ', ' + count + ' of ' + limit + ' players' +
       (id === myId ? ', your franchise' : '') + (isLeading ? ', leading bid' : ''));
     const metaEl = table.querySelector('.table-meta');
@@ -428,7 +527,10 @@ function feedItem(entry) {
     sold: [player + ' sold to ' + team?.[1],format(entry.price)],
     unsold: [player + ' went unsold','No bids received'],
     kick: [team?.[1] + ' manager removed','Removed by the room host'],
-    reauction: ['Unsold round','Previously unsold players return once'],
+    skip: [player + ' skipped','Moved to later round by host'],
+    restartLot: [player + ' intro restarted','Reset by host'],
+    speed: ['Auction speed set to ' + entry.price + 'x','Updated by host'],
+    reauction: ['Unsold & skipped round','Remaining players return once'],
     review: ['Bidding complete','Trade players and confirm your squads'],
     trade: [team?.[1] + ' trades with ' + teamById[entry.with]?.[1],
       tradeNames(entry.otherLot,entry.otherLot2) + ' ↔ ' + tradeNames(entry.lot,entry.lot2) + (entry.price ? ' · ' + format(Math.abs(entry.price)) + ' in cash' : '')],
@@ -438,13 +540,25 @@ function feedItem(entry) {
     (team ? crest(team) : icon('gavel')) + '</span><div><strong>' + copy[0] + '</strong><small>' + copy[1] + '</small></div></div>';
 }
 
+function teamComboHtml(id) {
+  if (!id) return '';
+  const combo = teamCombinationAnalysis(room, id);
+  return '<section class="team-combo-box"><h3>Team combination analysis</h3><p class="team-combo-summary">' +
+    esc(combo.summary) + '</p><div class="team-combo-grid">' +
+    combo.dimensions.map(dim => '<div class="combo-item"><div class="combo-item-head"><strong>' + esc(dim.label) +
+      '</strong><span class="combo-badge" data-status="' + esc(dim.status) + '">' + esc(dim.status) +
+      '</span></div><small>' + esc(dim.detail) + '</small></div>').join('') +
+    '</div></section>';
+}
+
 function rosterRows(id) {
   const signings = roster(room,id);
-  return signings.length ? signings.map(({lot,price,retained}) => {
+  const rows = signings.length ? signings.map(({lot,price,retained}) => {
     const player = playerAt(room,lot);
-    return '<div class="lineup-row"><div><strong>' + player[0] + '</strong><small>' + player[2]
+    return '<div class="lineup-row"><div><button type="button" class="player-inspect-link" data-inspect-lot="' + lot + '">' + esc(player[0]) + '</button><small>' + esc(roleStyleLabel(player))
       + '</small></div><b>' + (retained ? 'Retained' : format(price)) + '</b></div>';
   }).join('') : '<p class="empty">No players signed yet.</p>';
+  return rows + teamComboHtml(id);
 }
 
 const placement = ['Champion','Runner-up','Third place'];
@@ -458,22 +572,27 @@ function renderResultTeam() {
   const starters = new Set([...result.entries.map(entry => entry.lot),result.impact?.lot]);
   const attack = new Set(result.attack.map(entry => entry.lot));
   const bench = roster(room,result.id).filter(({lot}) => !starters.has(lot));
-  const row = ({player,lot,price,rating,retained},index) => {
-    const duties = result.impact?.lot === lot ? 'Impact Player · ' + player[2] :
-      ['No. ' + (index+1),lot === result.keeper?.lot ? 'WK' : player[2],
+  const row = ({player,lot,price,retained},index) => {
+    const duties = result.impact?.lot === lot ? 'Impact Player · ' + roleStyleLabel(player) :
+      ['No. ' + (index+1),lot === result.keeper?.lot ? 'WK' : roleStyleLabel(player),
         attack.has(lot) ? 'Bowling option' : ''].filter(Boolean).join(' · ');
-    return ratedPlayerRow(player,duties,rating,retained ? 'Retained' : format(price));
+    return '<div class="lineup-row rated-player"><div><strong>' + esc(player[0]) + '</strong><small>' + esc(duties) +
+      '</small></div><b>' + (retained ? 'Retained' : format(price)) + '</b></div>';
   };
-  const breakdown = result.compositionParts.map(([label,points,max]) =>
-    '<div><dt>' + label + '</dt><dd>' + points.toFixed(2) + ' / ' + max.toFixed(2) +
-    '</dd><progress aria-label="' + label + '" value="' + points + '" max="' + max + '"></progress></div>').join('');
+  const combo = teamCombinationAnalysis(room, result.id);
+  const breakdown = result.compositionParts.map(([label,points,max]) => {
+    const ratio = max > 0 ? points / max : 0;
+    const verdict = ratio >= 0.8 ? 'Strong' : ratio >= 0.55 ? 'Solid' : 'Needs depth';
+    return '<div><dt>' + label + '</dt><dd>' + verdict +
+      '</dd><progress aria-label="' + label + '" value="' + points + '" max="' + max + '"></progress></div>';
+  }).join('');
   $('results-team').style.setProperty('--team',team[2]);
   $('results-team').innerHTML = '<div class="result-team-title" ' + color(team) + '>' + crest(team) +
     '<div><h3>' + team[1] + '</h3><p>' + resultStatus(result) + ' · ' + roster(room,result.id).length +
     ' signed · ' + result.overseas + ' overseas in selection</p></div></div>' +
     (result.notes.length ? '<p class="result-reason">' + result.notes.join(' · ') + '</p>' : '') +
-    '<div class="result-metrics">' + stat(result.impact ? 'XI + Impact ratings' : 'XI player ratings',result.playerPoints.toFixed(2) + ' / 6') +
-    stat('Lineup composition',result.composition.toFixed(2) + ' / 4') + stat('Total',result.score.toFixed(2) + ' / 10') + '</div>' +
+    '<div class="result-metrics">' + stat('Standing',resultStatus(result)) +
+    stat('Lineup balance',combo.summary) + stat('Squad size',roster(room,result.id).length + ' / ' + squadLimit(room)) + '</div>' +
     '<dl class="composition-list">' + breakdown + '</dl><h3 class="list-heading">' +
     (result.entries.length === 11 ? 'Selected playing XI' : 'Available players') + '</h3>' +
     (result.entries.length ? result.entries.map(row).join('') : '<p class="empty">No players signed.</p>') +
@@ -481,7 +600,7 @@ function renderResultTeam() {
     (bench.length ? '<h3 class="list-heading">Bench</h3>' +
       bench.map(({lot,price,retained}) => {
         const player = playerAt(room,lot);
-        return '<div class="lineup-row"><div><strong>' + player[0] + '</strong><small>' + player[2] +
+        return '<div class="lineup-row"><div><strong>' + esc(player[0]) + '</strong><small>' + esc(roleStyleLabel(player)) +
           '</small></div><b>' + (retained ? 'Retained' : format(price)) + '</b></div>';
       }).join('') : '');
 }
@@ -496,7 +615,7 @@ function openResults(id = standings[0]?.id) {
     const team = teamById[result.id];
     return '<button type="button" class="result-medal" data-result-team="' + result.id +
       '" data-place="' + result.rank + '" ' + color(team) + '><span>' + placement[result.rank-1] + '</span>' +
-      crest(team) + '<strong>' + team[1] + '</strong><b>' + result.score.toFixed(2) + ' <small>/ 10</small></b></button>';
+      crest(team) + '<strong>' + team[1] + '</strong><b>' + roster(room,result.id).length + ' players</b></button>';
   }).join('');
   $('results-list').innerHTML = standings.map(result => {
     const team = teamById[result.id];
@@ -504,7 +623,7 @@ function openResults(id = standings[0]?.id) {
       (result.id === finalTeam) + '"><span class="result-rank">' +
       (result.rank === 1 ? icon('trophy') : result.rank ?? '—') + '</span>' + crest(team) +
       '<span><strong>' + team[1] + '</strong><small>' + resultStatus(result) + '</small></span><b>' +
-      (result.rank ? result.score.toFixed(2) + '<small>/10</small>' : '—') + '</b></button>';
+      (result.rank ? '#' + result.rank : '—') + '</b></button>';
   }).join('');
   renderResultTeam();
   const dialog = $('results-dialog');
@@ -573,8 +692,8 @@ function playPodium() {
       'ms;--drift:' + ((i % 7) - 3)*24 + 'px;--tilt:' + (i * 101 % 360) + 'deg"></i>').join('');
     card.innerHTML = '<div class="podium-entry"><p>' + placement[result.rank-1] + '</p><div class="podium-award">' +
       icon(result.rank === 1 ? 'trophy' : 'medal') + '</div><div class="podium-platform"></div>' +
-      crest(team) + '<h2 id="podium-name">' + team[1] + '</h2><b>' + result.score.toFixed(2) +
-      ' <small>/ 10</small></b></div>';
+      crest(team) + '<h2 id="podium-name">' + team[1] + '</h2><b>' + roster(room,result.id).length +
+      ' <small>players signed</small></b></div>';
     sfx.fanfare();
     ceremonyTimer = setTimeout(winners.length ? countdown : endPodium,result.rank === 1 ? 7000 : 4800);
   }
@@ -582,7 +701,6 @@ function playPodium() {
 }
 
 function finishResults(delay = 0) {
-  syncAmbienceState();
   standings = finalStandings(room);
   tab = 'feed';
   report = 'feed';
@@ -664,8 +782,10 @@ function upcomingPlayers() {
 function upcomingList(rows, empty) {
   if (!rows.length) return '<p class="empty">' + empty + '</p>';
   return '<div class="upcoming-list-head"><span>Player</span><span>Base price</span></div>' +
-    rows.map(({player}) => '<div class="pool-row upcoming-row"><strong>' + (player?.[0] ?? 'Mystery player') +
-      '</strong><b>' + (player ? format(player[3]) : '—') + '</b></div>').join('');
+    rows.map(({lot,player}) => '<div class="pool-row upcoming-row">' +
+      (player ? '<button type="button" class="player-inspect-link" data-inspect-lot="' + lot + '"><strong>' +
+        player[0] + '</strong></button>' : '<strong>Mystery player</strong>') +
+      '<b>' + (player ? format(player[3]) : '—') + '</b></div>').join('');
 }
 
 function renderPool(resetScroll = false) {
@@ -698,13 +818,25 @@ function renderReport(view = report) {
         '</small></span><b>' + (empty ? '—' : format(balance(room,id))) + '</b></div>';
     }).join('');
   }
+  if (view === 'skipped') {
+    const skipped = (room.skipped ?? room.skippedLots ?? []).slice().reverse();
+    return '<h3 class="list-heading">' + skipped.length + ' skipped</h3>' +
+      (skipped.length ? skipped.map(entry => {
+        const player = Array.isArray(entry) ? entry : typeof entry === 'number' ? poolFor(room)[entry] : playerAt(room,entry.lot);
+        if (!player) return '';
+        return '<div class="pool-row"><div><button type="button" class="player-inspect-link" data-inspect-player="' +
+          player[0] + '"><strong>' + player[0] + '</strong></button><small>Returns later · ' +
+          (player[2] ?? '') + '</small></div><b>' + format(player[3]) + '<small>Reserve</small></b></div>';
+      }).join('') : '<p class="empty">No skipped players.</p>');
+  }
   if (view === 'sold' || view === 'unsold') {
     const sold = view === 'sold';
     const results = room.results.filter(entry => !entry.retained && Boolean(entry.team) === sold).reverse();
     return '<h3 class="list-heading">' + results.length + (sold ? ' sold' : ' unsold') + '</h3>' +
       (results.length ? results.map(({lot,team,price}) => {
         const player = playerAt(room,lot);
-        return '<div class="pool-row"><div><strong>' + player[0] + '</strong><small>' +
+        return '<div class="pool-row"><div><button type="button" class="player-inspect-link" data-inspect-lot="' +
+          lot + '"><strong>' + player[0] + '</strong></button><small>' +
           (team ? teamById[team][1] : 'No bids · ' + lotSet(room,lot,player)) + '</small></div><b>' +
           format(team ? price : player[3]) + (team ? '' : '<small>Reserve</small>') + '</b></div>';
       }).join('') : '<p class="empty">No players ' + (sold ? 'sold' : 'unsold') + ' yet.</p>');
@@ -716,42 +848,11 @@ function renderReport(view = report) {
   return '<div class="awards">' + award('Highest bid',highest) + award('Best pick · value for price',best) + '</div>';
 }
 
-function ratedPlayerRow(player, duty, rating, salePrice = '') {
-  const details = isMock(room)
-    ? ' · ' + mockStatSummary(player) + '</small><small>2026 season performance'
-    : ' · ' + statSummary(player) + '</small><small>' + recentStatSummary(player) +
-      '</small><small>Performance ' + rating.performance.toFixed(2) +
-      '/5 · Track record ' + rating.trackRecord.toFixed(2) + '/2.5 · Demand ' + rating.demand.toFixed(2) +
-      '/2.5' + (rating.adjustment ? ' · Manual adjustment +' + rating.adjustment.toFixed(2) : '');
-  return '<div class="lineup-row rated-player"><div><strong>' + player[0] + '</strong><small>' + duty +
-    details + '</small></div><b>' + rating.total.toFixed(2) + '/10' + (rating.provisional ? '<small>Provisional</small>' : '') +
-    (salePrice ? '<small>' + salePrice + '</small>' : '') + '</b></div>';
-}
-
-function renderRatingList() {
-  if (room.status !== 'finished') return;
-  const query = $('rating-search').value.trim().toLowerCase();
-  const rows = poolFor(room).filter(player => player[0].toLowerCase().includes(query))
-    .map(player => ({player,rating:roomPlayerRatingParts(room,player)}))
-    .sort((a,b) => b.rating.total - a.rating.total || a.player[0].localeCompare(b.player[0]));
-  const method = isMock(room)
-    ? 'Mock ratings use IPL 2026 match performance. Fewer than four appearances gives a provisional rating.'
-    : 'Recent form covers up to 10 recorded IPL appearances. Ratings use 2022–26 match records and published IPL prices.';
-  $('stats-items').innerHTML = '<p class="results-method">' + method + '</p>' +
-    (rows.length ? rows.map(({player,rating}) => ratedPlayerRow(player,player[2],rating)).join('') :
-      '<p class="empty">No players match your search.</p>');
-}
-
 function renderStats() {
   const items = $('stats-items');
-  const finished = room.status === 'finished';
-  if (!finished && statsView === 'ratings') statsView = 'upcoming';
   for (const button of document.querySelectorAll('[data-stats]')) {
-    if (button.dataset.stats === 'ratings') button.hidden = !finished;
     button.setAttribute('aria-pressed',button.dataset.stats === statsView);
   }
-  $('rating-search-wrap').hidden = statsView !== 'ratings';
-  if (statsView === 'ratings') return renderRatingList();
   if (statsView !== 'upcoming') {
     items.innerHTML = renderReport(statsView);
     return;
@@ -768,6 +869,7 @@ function showSale(result) {
   const team = teamById[result.team];
   saleKey = key;
   const screen = $('sale-screen');
+  const speed = auctionSpeed(room);
   clearTimeout(saleTimeout);
   clearTimeout(strikeTimeout);
   screen.style.setProperty('--sold-team',team[2]);
@@ -783,8 +885,8 @@ function showSale(result) {
   strikeTimeout = setTimeout(() => {
     if (result.team === myId) sfx.teamWin();
     else sfx.sold();
-  },reducedMotion.matches ? 0 : 780);
-  saleTimeout = setTimeout(() => { screen.hidden = true; },3850);
+  },reducedMotion.matches ? 0 : Math.round(780 / speed));
+  saleTimeout = setTimeout(() => { screen.hidden = true; },Math.round(3850 / speed));
 }
 
 const narrowHall = matchMedia('(max-width: 960px)');
@@ -977,14 +1079,14 @@ function renderDock() {
   const finished = room.status === 'finished';
   $('my-table').innerHTML = crest(team) + '<div><small>Your franchise</small><strong>' + team[1] + '</strong></div>';
   $('my-table').style.setProperty('--team',team[2]);
-  const mock = isMock(room);
+  const oLimit = overseasLimit(room);
   const overseas = overseasCount(room,myId);
   const remainingPurse = balance(room,myId);
   const slotsLeft = Math.max(0, limit - count);
-  const overseasFull = mock && overseas >= mockOverseasLimit && playerAt(room)?.[1] !== 'India';
+  const overseasFull = oLimit !== null && overseas >= oLimit && playerAt(room)?.[1] !== 'India';
   $('my-stats').innerHTML = stat('Purse',format(remainingPurse)) +
     stat('Squad',count + ' / ' + limit + ' (' + slotsLeft + ' left)') +
-    stat('Overseas',mock ? overseas + ' / ' + mockOverseasLimit : String(overseas));
+    stat('Overseas',oLimit !== null ? overseas + ' / ' + oLimit : String(overseas));
   if (turn && live && room.lead !== myId && lastPurseWarnLot !== room.lot && (remainingPurse < 1000 || amount > remainingPurse)) {
     lastPurseWarnLot = room.lot;
     sfx.purseWarning();
@@ -1102,26 +1204,57 @@ function renderFinish() {
 }
 
 function renderManagers() {
-  $('guest-player-form').hidden = !roomIsHost || !canRequestFinish(room) || isMock(room);
-  const key = JSON.stringify([room.code,Object.entries(room.seats)]);
+  const onlineMode = shared();
+  const canControl = !onlineMode || roomIsHost;
+  const inBiddingOrPaused = room.status === 'bidding' || room.status === 'paused';
+  const flowPanel = $('host-flow-panel');
+  if (flowPanel) {
+    flowPanel.hidden = !canControl || room.status === 'finished' || room.status === 'review';
+    const currentSpeed = auctionSpeed(room);
+    for (const button of $('speed-pills').querySelectorAll('[data-speed]')) {
+      const val = Number(button.dataset.speed);
+      button.setAttribute('aria-pressed',val === currentSpeed);
+      button.disabled = !canControl || room.status === 'finished' || room.status === 'review';
+    }
+    $('host-flow-pause').disabled = !canControl || !inBiddingOrPaused;
+    $('host-flow-pause').textContent = room.status === 'paused' ? 'Resume auction' : 'Pause auction';
+    $('host-skip-btn').disabled = !canControl || !inBiddingOrPaused;
+    $('host-restart-lot').disabled = !canControl || !inBiddingOrPaused;
+    $('host-next-lot').disabled = !canControl || room.status !== 'result';
+    $('host-end-auction').hidden = onlineMode ? !canRequestFinish(room) : room.results.length === 0;
+    $('host-end-auction').disabled = !canControl;
+    if (!inBiddingOrPaused) skipConfirmOpen = false;
+    $('skip-prompt').hidden = !skipConfirmOpen;
+    if (skipConfirmOpen) {
+      const player = playerAt(room);
+      $('skip-message').textContent = 'Skip ' + (player ? player[0] : 'current player') +
+        '? They will return in a later round without being marked SOLD or UNSOLD.';
+    }
+  }
+  $('guest-player-form').hidden = !onlineMode || !roomIsHost || !canRequestFinish(room) || isMock(room) || isClassic(room);
+  const key = JSON.stringify([onlineMode,room.code,Object.entries(room.seats)]);
   if (managerListKey !== key) {
     managerListKey = key;
-    managerRows($('manager-seats'),team => {
-      if (team === myId) return null;
-      const button = document.createElement('button');
-      button.className = 'secondary';
-      button.type = 'button';
-      button.textContent = 'Remove';
-      button.onclick = () => {
-        kickTarget = team;
-        $('managers-dialog').querySelector('[data-room-message]').textContent = '';
-        renderManagers();
-        $('kick-confirm').focus();
-      };
-      return button;
-    });
+    if (!onlineMode) {
+      $('manager-seats').replaceChildren();
+    } else {
+      managerRows($('manager-seats'),team => {
+        if (team === myId) return null;
+        const button = document.createElement('button');
+        button.className = 'secondary';
+        button.type = 'button';
+        button.textContent = 'Remove';
+        button.onclick = () => {
+          kickTarget = team;
+          $('managers-dialog').querySelector('[data-room-message]').textContent = '';
+          renderManagers();
+          $('kick-confirm').focus();
+        };
+        return button;
+      });
+    }
   }
-  if (!Object.hasOwn(room.seats,kickTarget ?? '')) kickTarget = null;
+  if (!onlineMode || !Object.hasOwn(room.seats,kickTarget ?? '')) kickTarget = null;
   $('kick-prompt').hidden = !kickTarget;
   if (kickTarget) {
     $('kick-message').textContent = 'Remove ' + room.seats[kickTarget] + ' from ' + teamById[kickTarget][1] + '?';
@@ -1278,6 +1411,7 @@ function renderTrades() {
 }
 
 function render() {
+  $('auction-shell').style.setProperty('--auction-speed',String(auctionSpeed(room)));
   renderStage();
   renderLotDraw();
   renderClock();
@@ -1292,7 +1426,7 @@ function render() {
     offer.stage === 'counter' ? offer.from === myId : offer.to === myId).length;
   $('trades-open').textContent = incoming ? 'Trade (' + incoming + ')' : 'Trade';
   $('home-trades').textContent = incoming ? 'Trade players (' + incoming + ')' : 'Trade players';
-  $('managers-open').hidden = !shared() || !roomIsHost || room.status === 'finished';
+  $('managers-open').hidden = (shared() && !roomIsHost) || room.status === 'finished' || room.status === 'review';
   if ($('trades-dialog').open) renderTrades();
   if ($('managers-dialog').open) renderManagers();
   if ($('finish-dialog').open && room.status === 'review') renderFinish();
@@ -1327,19 +1461,25 @@ $('podium-dialog').addEventListener('cancel',event => {
 });
 $('podium-replay').onclick = playPodium;
 $('table-details').onclick = event => {
+  const inspect = event.target.closest('[data-inspect-lot], [data-inspect-player]');
+  if (inspect) {
+    const lotAttr = inspect.dataset.inspectLot;
+    const lotIdx = lotAttr !== undefined ? Number(lotAttr) : null;
+    const player = lotIdx !== null ? playerAt(room,lotIdx) : poolFor(room).find(p => p[0] === inspect.dataset.inspectPlayer);
+    if (player) openPlayerStats(player,lotIdx);
+    return;
+  }
   if (!event.target.closest('#table-results')) return;
   $('table-dialog').close();
   openResults(inspected);
 };
-$('finished-player-ratings').onclick = () => {
-  $('results-dialog').close();
-  $('rating-search').value = '';
-  statsView = 'ratings';
-  $('stats-open').click();
-};
-$('rating-search').oninput = () => {
-  renderRatingList();
-  $('stats-items').scrollTop = 0;
+$('stats-items').onclick = event => {
+  const inspect = event.target.closest('[data-inspect-lot], [data-inspect-player]');
+  if (!inspect) return;
+  const lotAttr = inspect.dataset.inspectLot;
+  const lotIdx = lotAttr !== undefined ? Number(lotAttr) : null;
+  const player = lotIdx !== null ? playerAt(room,lotIdx) : poolFor(room).find(p => p[0] === inspect.dataset.inspectPlayer);
+  if (player) openPlayerStats(player,lotIdx);
 };
 $('stats-open').onclick = () => {
   renderStats();
@@ -1388,6 +1528,14 @@ narrowHall.addEventListener('change',syncNavigation);
 $('pool-tab').onclick = () => { tab = 'pool'; renderActivity(); };
 $('player-search').oninput = () => { poolPage = 1; renderPool(true); };
 $('activity-body').onclick = event => {
+  const inspect = event.target.closest('[data-inspect-lot], [data-inspect-player]');
+  if (inspect) {
+    const lotAttr = inspect.dataset.inspectLot;
+    const lotIdx = lotAttr !== undefined ? Number(lotAttr) : null;
+    const player = lotIdx !== null ? playerAt(room,lotIdx) : poolFor(room).find(p => p[0] === inspect.dataset.inspectPlayer);
+    if (player) openPlayerStats(player,lotIdx);
+    return;
+  }
   const page = event.target.closest('[data-pool-page]');
   if (page) {
     poolPage = Number(page.dataset.poolPage);
@@ -1414,9 +1562,17 @@ function renderPicker() {
 
 function openSetup() {
   selected = myId;
+  for (const input of $('practice-format')?.querySelectorAll('input[type="radio"]') ?? []) {
+    input.checked = input.value === practiceFormat;
+  }
   renderPicker();
   $('setup-dialog').showModal();
 }
+
+$('practice-format')?.addEventListener('change', event => {
+  const input = event.target.closest('input[type="radio"]');
+  if (input) practiceFormat = input.value;
+});
 
 $('team-picker').onclick = event => {
   const option = event.target.closest('[data-select]');
@@ -1449,7 +1605,7 @@ $('sound-mute-switch')?.addEventListener('change', async event => {
   }
   syncSoundControls();
 });
-for (const ch of ['sfx', 'ambience', 'voice']) {
+for (const ch of ['bids', 'countdown', 'announcements']) {
   $('vol-' + ch)?.addEventListener('input', event => {
     sfx.setChannelVolume(ch, Number(event.target.value) / 100);
     const readout = $('vol-' + ch + '-val');
@@ -1466,8 +1622,7 @@ $('sound-dialog')?.addEventListener('click', async event => {
   else if (cue === 'playerIntro') sfx.playerIntro(true);
 });
 window.addEventListener('auction:hall-visibility', event => {
-  hallVisible = Boolean(event.detail?.visible);
-  syncAmbienceState();
+  if (event.detail?.visible) sfx.preload();
 });
 syncSoundControls();
 
@@ -1511,7 +1666,7 @@ $('bid').onclick = async event => {
     // Optimistic UI update for zero-lag response while server remains authoritative.
     room.lead = myId;
     room.price = amount;
-    room.deadline = Math.min((room.deadline ?? Date.now()) + 5000,Date.now() + clockOffset + lotDuration(room));
+    room.deadline = Math.min((room.deadline ?? Date.now()) + bidExtension(room),Date.now() + clockOffset + lotDuration(room));
     room.raised = [myId];
     renderStage();
     renderTables();
@@ -1541,7 +1696,7 @@ $('bid').onclick = async event => {
   const amount = nextBid(room);
   const error = bid(room,myId,amount,Date.now());
   if (error) return notify(error);
-  nextBot = Date.now() + 3500;
+  nextBot = Date.now() + Math.round(3500 / auctionSpeed(room));
   playBidAudio(room.lot,amount,true);
   render();
   showAcceptedBid();
@@ -1579,6 +1734,7 @@ const online = onlineRooms({
     }
     if (newRoom || snapshot.lot !== room.lot) {
       passed = false;
+      skipConfirmOpen = false;
       lastTickSecond = null;
       lastPurseWarnLot = -1;
       clearBidFeedback();
@@ -1588,6 +1744,22 @@ const online = onlineRooms({
     if (!newRoom && latest && latest.n !== previousEvent) {
       if (latest.kind === 'bid') playBidAudio(latest.lot,latest.price,latest.team === team);
       if (latest.kind === 'unsold') sfx.unsold();
+      if (latest.kind === 'restartLot') {
+        passed = false;
+        drawnLot = null;
+        stageLotKey = '';
+        lastIntroKey = '';
+        lastTickSecond = null;
+        sfx.micCue();
+      }
+      if (latest.kind === 'skip') {
+        passed = false;
+        skipConfirmOpen = false;
+        drawnLot = null;
+        stageLotKey = '';
+        lastIntroKey = '';
+        lastTickSecond = null;
+      }
     }
     if (!newRoom && snapshot.chatId > lastAudioChatId) {
       const newestChat = snapshot.chat.at(-1);
@@ -1618,7 +1790,6 @@ const online = onlineRooms({
       finishResults(finalSale && !reducedMotion.matches ? 3950 : 0);
     }
     render();
-    syncAmbienceState();
     if (!newRoom && !finished && latest?.n !== previousEvent) lotReaction(latest);
     if (!newRoom && !finished) {
       const trade = snapshot.events.find(event => event.kind === 'trade' && event.n > (previousEvent ?? 0));
@@ -1655,8 +1826,97 @@ $('confirm-finish').onclick = async event => {
 };
 $('managers-open').onclick = () => {
   kickTarget = null;
+  skipConfirmOpen = false;
   openRoomDialog('managers-dialog',renderManagers);
 };
+$('speed-pills')?.addEventListener('click', async event => {
+  const btn = event.target.closest('[data-speed]');
+  if (!btn) return;
+  const speed = Number(btn.dataset.speed);
+  if (shared()) {
+    await online.command('speed',{speed});
+  } else if (setSpeed(room,speed,Date.now())) {
+    render();
+    notify('Auction speed set to ' + speed + '×.');
+  }
+  if ($('managers-dialog').open) renderManagers();
+});
+$('host-flow-pause')?.addEventListener('click', () => {
+  $('pause').click();
+  if ($('managers-dialog').open) renderManagers();
+});
+$('host-skip-btn')?.addEventListener('click', () => {
+  skipConfirmOpen = true;
+  renderManagers();
+  $('skip-confirm')?.focus();
+});
+$('skip-cancel')?.addEventListener('click', () => {
+  skipConfirmOpen = false;
+  renderManagers();
+});
+$('skip-confirm')?.addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  skipConfirmOpen = false;
+  if (shared()) {
+    await online.command('skip',{lot:room.lot});
+  } else if (!skipLot(room,Date.now())) {
+    passed = false;
+    drawnLot = null;
+    stageLotKey = '';
+    lastIntroKey = '';
+    nextBot = Date.now() + Math.round(2800 / auctionSpeed(room));
+    render();
+    notify('Player skipped and returned to a later round.');
+  }
+  button.disabled = false;
+  if ($('managers-dialog').open) renderManagers();
+});
+$('host-restart-lot')?.addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  if (shared()) {
+    await online.command('restartLot',{lot:room.lot});
+  } else if (!restartLot(room,Date.now())) {
+    passed = false;
+    drawnLot = null;
+    stageLotKey = '';
+    lastIntroKey = '';
+    nextBot = Date.now() + Math.round(2800 / auctionSpeed(room));
+    sfx.micCue();
+    render();
+    notify('Lot introduction restarted.');
+  }
+  button.disabled = false;
+  if ($('managers-dialog').open) renderManagers();
+});
+$('host-next-lot')?.addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  if (shared()) {
+    await online.command('nextLot');
+  } else if (!nextLot(room,Date.now())) {
+    passed = false;
+    clearTimeout(saleTimeout);
+    clearTimeout(strikeTimeout);
+    $('sale-screen').hidden = true;
+    nextBot = Date.now() + Math.round(3200 / auctionSpeed(room));
+    render();
+  }
+  button.disabled = false;
+  if ($('managers-dialog').open) renderManagers();
+});
+$('host-end-auction')?.addEventListener('click', () => {
+  $('managers-dialog').close();
+  if (shared()) {
+    $('finish-auction').click();
+  } else {
+    requestFinish(room,Date.now());
+    if (room.status !== 'finished') room.status = 'finished';
+    finishResults();
+    render();
+  }
+});
 $('guest-player-form').onsubmit = async event => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -1907,11 +2167,11 @@ setInterval(() => {
     if (room.status === 'finished') finishResults();
     if (room.status === 'bidding') {
       passed = false;
-      nextBot = now + 3800;
+      nextBot = now + Math.round(3800 / auctionSpeed(room));
     }
     render();
   } else if (room.status === 'bidding' && now >= nextBot) {
-    nextBot = now + 2200 + Math.random()*1800;
+    nextBot = now + Math.round((2200 + Math.random()*1800) / auctionSpeed(room));
     if (practiceBid(room,now)) {
       playBidAudio(room.lot,room.price,false);
       render();

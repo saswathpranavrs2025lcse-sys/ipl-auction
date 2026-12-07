@@ -81,28 +81,62 @@ async function installAudioSpy(context) {
     const events = [];
     window.__audioSpy = { events };
     const OrigAudioCtx = window.AudioContext || window.webkitAudioContext;
-    class MockGain {
-      constructor() {
-        this.gain = { setValueAtTime() {}, exponentialRampToValueAtTime() {} };
-      }
+    function makeParam(initial = 0) {
+      return {
+        value: initial,
+        setValueAtTime() {},
+        linearRampToValueAtTime() {},
+        exponentialRampToValueAtTime() {},
+        setTargetAtTime() {},
+        cancelScheduledValues() {}
+      };
+    }
+    class MockNode {
       connect() { return this; }
     }
-    class MockOsc {
+    class MockGain extends MockNode {
+      constructor() { super(); this.gain = makeParam(1); }
+    }
+    class MockFilter extends MockNode {
+      constructor() { super(); this.type = 'lowpass'; this.frequency = makeParam(1000); this.Q = makeParam(1); }
+    }
+    class MockCompressor extends MockNode {
       constructor() {
+        super();
+        this.threshold = makeParam(-14);
+        this.knee = makeParam(18);
+        this.ratio = makeParam(4);
+        this.attack = makeParam(0.003);
+        this.release = makeParam(0.18);
+      }
+    }
+    class MockOsc extends MockNode {
+      constructor() {
+        super();
         this.type = 'sine';
+        this.loop = false;
         this.frequency = {
           setValueAtTime(val) { this._freq = val; },
-          exponentialRampToValueAtTime() {}
+          linearRampToValueAtTime() {},
+          exponentialRampToValueAtTime() {},
+          setTargetAtTime() {},
+          cancelScheduledValues() {}
         };
       }
-      connect() { return this; }
-      start(t) { events.push({ kind: 'osc', type: this.type, freq: this.frequency._freq ?? null, t }); }
+      start(t) { events.push({ kind: 'osc', type: this.type, freq: this.frequency._freq ?? null, loop: Boolean(this.loop), t }); }
+      stop() {}
+    }
+    class MockBufferSource extends MockNode {
+      constructor() { super(); this.buffer = null; this.loop = false; }
+      start(t) { events.push({ kind: 'buffer', loop: Boolean(this.loop), t }); }
       stop() {}
     }
     window.AudioContext = window.webkitAudioContext = class {
       constructor() {
         this.state = 'running';
         this.currentTime = 0;
+        this.sampleRate = 44100;
+        this.baseLatency = 0.005;
         this.destination = {};
         this._orig = OrigAudioCtx ? null : null;
       }
@@ -112,6 +146,13 @@ async function installAudioSpy(context) {
       }
       createOscillator() { return new MockOsc(); }
       createGain() { return new MockGain(); }
+      createBiquadFilter() { return new MockFilter(); }
+      createDynamicsCompressor() { return new MockCompressor(); }
+      createBuffer(channels, length) {
+        const data = new Float32Array(length || 1);
+        return { getChannelData() { return data; } };
+      }
+      createBufferSource() { return new MockBufferSource(); }
     };
   });
 }
@@ -301,17 +342,21 @@ async function checkViewportMatrix(browser, baseUrl, errors) {
       assert.equal(inlineState.drawerOpen, false, `${label}: body.drawer-open should be false on desktop`);
     }
 
-    // Verify broadcast stage intro elements, portrait, rating, stats, and franchise table purse badges
+    // Verify broadcast stage intro elements, portrait, qualitative team fit, stats modal trigger, and no visible / 10 ratings
     const stageCheck = await page.evaluate(() => {
       const portrait = document.querySelector('.player-portrait svg');
-      const rating = document.querySelector('.stage-rating')?.textContent ?? '';
+      const fitPill = document.querySelector('.fit-pill')?.textContent ?? '';
+      const stageText = document.querySelector('.stage-board')?.textContent ?? '';
+      const statsBtn = document.getElementById('stage-stats-btn');
       const status = document.getElementById('stage-lot-status')?.textContent ?? '';
       const nextHint = document.getElementById('stage-next-bid')?.textContent ?? '';
       const metas = [...document.querySelectorAll('#tables .table-meta')].map(el => el.textContent.trim());
       const myStats = document.getElementById('my-stats')?.textContent ?? '';
       return {
         hasPortrait: Boolean(portrait),
-        rating,
+        fitPill,
+        stageText,
+        hasStatsBtn: Boolean(statsBtn),
         status,
         nextHint,
         metasCount: metas.filter(Boolean).length,
@@ -319,30 +364,55 @@ async function checkViewportMatrix(browser, baseUrl, errors) {
       };
     });
     assert.ok(stageCheck.hasPortrait, `${label}: missing player portrait SVG`);
-    assert.match(stageCheck.rating, /\/ 10/, `${label}: missing player rating badge`);
+    assert.ok(stageCheck.fitPill.length > 0, `${label}: missing qualitative team fit badge`);
+    assert.ok(!/\/\s*10/.test(stageCheck.stageText), `${label}: numerical / 10 rating should not appear in stage`);
+    assert.ok(stageCheck.hasStatsBtn, `${label}: missing #stage-stats-btn`);
     assert.ok(stageCheck.status.length > 0, `${label}: missing lot status pill`);
     assert.match(stageCheck.nextHint, /Next:/, `${label}: missing next bid hint`);
     assert.equal(stageCheck.metasCount, 10, `${label}: expected purse/squad meta on all 10 table pins`);
     assert.match(stageCheck.myStats, /left\)/, `${label}: missing remaining slots in dock`);
     assert.match(stageCheck.myStats, /Overseas/, `${label}: missing overseas count in dock`);
 
+    // Check 3-season Player Stats modal (via #stage-stats-btn when visible, or #stats-open upcoming row in ultra-short landscape)
+    if (await page.locator('#stage-stats-btn').isVisible()) {
+      await page.click('#stage-stats-btn');
+    } else {
+      await page.click('#stats-open');
+      await page.waitForSelector('#stats-dialog[open]');
+      await page.click('#stats-items .player-inspect-link >> nth=0');
+    }
+    await page.waitForSelector('#player-stats-dialog[open]');
+    await assertInViewport(page, '#player-stats-dialog', `${label} player-stats-dialog`);
+    const statsTablesCount = await page.locator('#player-stats-dialog .ipl-stats-table').count();
+    assert.ok(statsTablesCount >= 1, `${label}: missing 3-season batting/bowling stats tables`);
+    await page.click('#player-stats-dialog .close');
+    if (await page.locator('#stats-dialog[open]').count()) {
+      await page.click('#stats-dialog .close');
+    }
+
     // Check Stats dialog, Table dialog, Setup dialog fit inside viewport
     await page.click('#stats-open');
     await page.waitForSelector('#stats-dialog[open]');
     await assertInViewport(page, '#stats-dialog', `${label} stats-dialog`);
+    assert.equal(await page.locator('[data-stats="ratings"]').count(), 0, `${label}: ratings tab should be removed`);
     await page.click('#stats-dialog .close');
 
     await page.click('#tables .table-pin:first-child');
     await page.waitForSelector('#table-dialog[open]');
     await assertInViewport(page, '#table-dialog', `${label} table-dialog`);
+    assert.ok((await page.locator('#table-dialog .team-combo-grid').count()) >= 1, `${label}: missing team combination analysis in table dialog`);
     await page.click('#table-dialog .close');
 
-    // Place a bid in solo practice & verify audio synthesis + UI update
+    // Place a bid in solo practice & verify audio synthesis + zero continuous ambient loops
     const beforeBidCount = await page.evaluate(() => window.__audioSpy.events.length);
     await page.click('#bid');
     await page.waitForFunction(() => document.getElementById('bid').dataset.state === 'leading');
-    const afterBidCount = await page.evaluate(() => window.__audioSpy.events.length);
-    assert.ok(afterBidCount > beforeBidCount, `${label}: expected sfx.bid() oscillators on bid`);
+    const audioStats = await page.evaluate(() => ({
+      total: window.__audioSpy.events.length,
+      loops: window.__audioSpy.events.filter(e => e.loop).length
+    }));
+    assert.ok(audioStats.total > beforeBidCount, `${label}: expected sfx bid oscillators/buffers on bid`);
+    assert.equal(audioStats.loops, 0, `${label}: continuous background audio loop detected!`);
 
     await context.close();
     console.log(`Passed responsive matrix checks for ${label}`);
@@ -396,20 +466,35 @@ async function checkResizeAndAudioPersistence(browser, baseUrl, errors) {
   assert.equal(await page.textContent('#sound'), 'Sound on');
   assert.equal(await page.evaluate(() => localStorage.getItem('auction_floor_muted')), '0');
 
-  // Open Audio Mixer dialog, adjust sliders, test cues, and verify persistence
+  // Open Audio Mixer dialog, confirm no ambience channel, adjust countdown slider, test cues, and verify persistence
   await page.click('#auction-menu > summary');
   await page.click('#sound-settings-open');
   await page.waitForSelector('#sound-dialog[open]');
   await assertInViewport(page, '#sound-dialog', 'mobile sound-dialog');
-  await page.locator('#vol-ambience').fill('55');
-  await page.locator('#vol-ambience').dispatchEvent('input');
-  assert.equal(await page.textContent('#vol-ambience-val'), '55%');
+  assert.equal(await page.locator('#vol-ambience').count(), 0, 'Hall ambience slider must not exist');
+  await page.locator('#vol-countdown').fill('55');
+  await page.locator('#vol-countdown').dispatchEvent('input');
+  assert.equal(await page.textContent('#vol-countdown-val'), '55%');
   const oscBeforeMixerTest = await page.evaluate(() => window.__audioSpy.events.length);
   await page.click('[data-sfx-test="sold"]');
   const oscAfterMixerTest = await page.evaluate(() => window.__audioSpy.events.length);
   assert.ok(oscAfterMixerTest > oscBeforeMixerTest, 'Audio mixer test gavel button should synthesize sound');
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('auction_floor_audio_v1')).ambience), 0.55);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('auction_floor_audio_v2')).countdown), 0.55);
+  assert.equal(await page.evaluate(() => window.__audioSpy.events.filter(e => e.loop).length), 0);
   await page.click('#sound-dialog .close');
+
+  // Switch Solo Practice to Classic Mode (180 legends, no / 10 ratings)
+  await page.click('#auction-menu > summary');
+  await page.click('#restart');
+  await page.waitForSelector('#setup-dialog[open]');
+  await page.click('#practice-format input[value="ipl-classic-legends"]');
+  await page.click('#start');
+  await page.waitForTimeout(150);
+  const classicStageText = await page.textContent('#stage');
+  assert.ok(!/\/\s*10/.test(classicStageText), 'Classic mode stage must hide numerical / 10 rating');
+  await page.click('#panel-toggle');
+  await page.waitForTimeout(260);
+  await page.click('#drawer-close');
 
   await context.close();
   console.log('Passed dynamic resize sync, audio mixer channels, and mute persistence checks.');
@@ -530,9 +615,25 @@ async function checkMultiplayerMobileAndDesktopSync(browser, baseUrl, errors) {
   const guestOscAfterGavel = await guestPage.evaluate(() => window.__audioSpy.events.length);
   assert.ok(guestOscAfterGavel > guestOscAfterTick, 'Guest should play sfx.gavel() when lot closes as SOLD');
 
+  // Host Control Panel: verify speed change (2x) + Skip confirmation without marking SOLD/UNSOLD
+  await hostPage.waitForFunction(() => !document.getElementById('managers-open')?.hidden, null, { timeout: 6000 });
+  await hostPage.click('#auction-menu > summary');
+  await hostPage.click('#managers-open');
+  await hostPage.waitForSelector('#managers-dialog[open]');
+  await hostPage.click('#speed-pills [data-speed="2"]');
+  await hostPage.waitForFunction(() => document.querySelector('#speed-pills [data-speed="2"]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 3000 });
+  await hostPage.waitForFunction(() => !document.getElementById('host-skip-btn')?.disabled, null, { timeout: 6000 });
+  await hostPage.click('#host-skip-btn');
+  await hostPage.waitForSelector('#skip-prompt:not([hidden])');
+  await hostPage.click('#skip-confirm');
+  await hostPage.waitForSelector('#skip-prompt', { state: 'hidden', timeout: 3000 });
+  await hostPage.click('#managers-dialog .close');
+  assert.equal(await hostPage.evaluate(() => window.__audioSpy.events.filter(e => e.loop).length), 0);
+  assert.equal(await guestPage.evaluate(() => window.__audioSpy.events.filter(e => e.loop).length), 0);
+
   await hostCtx.close();
   await guestCtx.close();
-  console.log('Passed multiplayer mobile (390x844) + desktop (1280x800) sync, chat drawer, tick/gavel SFX, and zero-lag bidding checks.');
+  console.log('Passed multiplayer mobile (390x844) + desktop (1280x800) sync, chat drawer, tick/gavel SFX, host speed/skip controls, and zero-lag bidding checks.');
 }
 
 const { server, baseUrl } = await startTestServer();

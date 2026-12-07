@@ -3,6 +3,7 @@ import { experiencedPlayers } from './experienced.js';
 import { customPlayers } from './custom-players.js';
 import { rankedPlayers } from './ranked-players.js';
 import { activePlayers, adjustedActivePlayers } from './active-players.js';
+import { classicPlayers } from './classic-players.js';
 
 import { mockFormat, mockShortlist, mockTeams } from './mock-auction.js';
 
@@ -52,6 +53,10 @@ export const categoryNames = {
   UFAST:'Uncapped fast bowler', USPIN:'Uncapped spinner'
 };
 export const isMock = room => room?.pool === mockFormat;
+export const classicFormat = 'ipl-classic-legends';
+export const isClassic = room => room?.pool === classicFormat;
+export const validSpeeds = [0.5, 1, 1.5, 2, 3];
+export const auctionSpeed = room => validSpeeds.includes(room?.speed) ? room.speed : 1;
 export const mockPurse = team => mockTeams[team]?.[0];
 const nameKey = name => name.toLowerCase().replace(/[^a-z0-9]/g,'');
 const knownPlayers = new Map([...auctionPlayers,...experiencedPlayers,...customPlayers,...players]
@@ -83,8 +88,8 @@ const mockRetentions = Object.entries(mockTeams).flatMap(([team,[,names]]) => na
 }));
 
 export const playerCategory = player => categoryNames[player?.[7]] ?? player?.[2] ?? '';
-export const orderedPool = room => [currentPool,activeRankedPool,formerRankedPool,customPool,'ipl-experienced-v1',mockFormat].includes(room.pool);
-const basePoolFor = room => isMock(room) ? mockPool : room.pool === currentPool ? players : room.pool === activeRankedPool ? activePlayers : room.pool === formerRankedPool ? rankedPlayers : room.pool === customPool ? customPlayers : room.pool === 'ipl-experienced-v1' ? experiencedPlayers : room.pool === 'ipl-2026' ? auctionPlayers : legacyPlayers;
+export const orderedPool = room => [currentPool,activeRankedPool,formerRankedPool,customPool,classicFormat,'ipl-experienced-v1',mockFormat].includes(room.pool);
+const basePoolFor = room => isMock(room) ? mockPool : isClassic(room) ? classicPlayers : room.pool === currentPool ? players : room.pool === activeRankedPool ? activePlayers : room.pool === formerRankedPool ? rankedPlayers : room.pool === customPool ? customPlayers : room.pool === 'ipl-experienced-v1' ? experiencedPlayers : room.pool === 'ipl-2026' ? auctionPlayers : legacyPlayers;
 export const poolFor = room => room.guestPlayers?.length ? [...basePoolFor(room),...room.guestPlayers] : basePoolFor(room);
 export const lotCount = room => room.lotTotal ?? room.order?.length ?? poolFor(room).length;
 export const varietyBonus = 500;
@@ -98,12 +103,15 @@ export function playerAt(room,lot=room.lot) {
   return pool[index] ?? room.guestPlayers?.[index - pool.length];
 }
 export const lotBase = room => playerAt(room)?.[3] ?? room.base;
-export const lotDuration = room => (room.settings?.seconds ?? duration / 1000) * 1000;
+export const lotDuration = room => Math.round(((room.settings?.seconds ?? duration / 1000) * 1000) / auctionSpeed(room));
+export const bidExtension = room => Math.round(5000 / auctionSpeed(room));
+export const resultDuration = room => Math.round(4200 / auctionSpeed(room));
 export const squadLimit = room => room?.settings?.squad ?? maxSquad;
 export const overseasCount = (room, team) =>
   roster(room,team).filter(({lot}) => playerAt(room,lot)[1] !== 'India').length;
 export const mockSquadLimit = 25;
 export const mockOverseasLimit = 8;
+export const overseasLimit = room => room?.settings?.overseas ?? (isMock(room) ? mockOverseasLimit : null);
 export const mysteryLot = (room, lot = room.lot) => Boolean(playerAt(room,lot)?.[7] !== 'GUEST' && room.reauctionStart == null && !orderedPool(room) && room.settings?.mystery && [4, 9, 14].includes(lot));
 
 export function roleGroup(label) {
@@ -135,19 +143,38 @@ function shuffleLots(pool) {
 
 // Stable sorting keeps the random order inside each source set.
 export function restoreSetOrder(room) {
-  if (![currentPool,activeRankedPool,formerRankedPool,customPool,mockFormat].includes(room.pool) || !room.order) return;
+  if (![currentPool,activeRankedPool,formerRankedPool,customPool,classicFormat,mockFormat].includes(room.pool) || !room.order) return;
   const pool = poolFor(room);
   room.order.sort((a,b) => pool[a][5].localeCompare(pool[b][5]));
 }
 
-export function makeRoom(code, mode, team, name, now, format) {
-  const room = {code, mode, pool:format === mockFormat ? mockFormat : currentPool, status:'waiting', lot:0, deadline:null, nextAt:null, lead:null, price:0,
-    seats:{[team]:name}, host:team, events:[], eventId:0, results:[], raised:[]};
+export function makeRoom(code, mode, team, name, now, format, options = {}) {
+  const pool = format === mockFormat ? mockFormat : format === classicFormat ? classicFormat : currentPool;
+  const room = {code, mode, pool, status:'waiting', lot:0, deadline:null, nextAt:null, lead:null, price:0,
+    speed:1, seats:{[team]:name}, host:team, events:[], eventId:0, results:[], raised:[]};
   if (isMock(room)) {
     room.settings = {seconds:duration / 1000,mystery:false,bonus:false,squad:mockSquadLimit};
     room.results = mockRetentions.map(([team],index) => ({lot:-index-1,team,price:0,retained:true}));
+  } else if (isClassic(room)) {
+    const cap = [90,120,180].includes(options.poolSize) ? options.poolSize : 180;
+    const overseas = [4,6,8].includes(options.overseas) ? options.overseas : 8;
+    const squad = [13,14,15,18,25].includes(options.squad) ? options.squad : 15;
+    const purseVal = [8000,10000,12000,15000].includes(options.purse) ? options.purse : purse;
+    const secondsVal = [10,15,20,30,45].includes(options.seconds) ? options.seconds : duration / 1000;
+    room.settings = {seconds:secondsVal,purse:purseVal,mystery:false,bonus:options.bonus ?? true,squad,overseas,poolSize:cap};
   }
-  room.order = shuffleLots(poolFor(room));
+  const sourcePool = poolFor(room);
+  if (isClassic(room) && room.settings.poolSize < 180) {
+    const maxSet = room.settings.poolSize === 90 ? 'Set 09' : 'Set 12';
+    const subset = sourcePool.map((p,i) => p[5] <= maxSet ? i : -1).filter(i => i >= 0);
+    for (let i=subset.length-1;i>0;i--) {
+      const j = Math.floor(Math.random() * (i+1));
+      [subset[i],subset[j]] = [subset[j],subset[i]];
+    }
+    room.order = subset;
+  } else {
+    room.order = shuffleLots(sourcePool);
+  }
   restoreSetOrder(room);
   addEvent(room,{kind:'room'});
   if (mode === 'practice') startLot(room, now);
@@ -185,13 +212,14 @@ export function bid(room, team, amount, now) {
   if (room.lead === team) return 'Your table already leads.';
   if (amount !== nextBid(room)) return 'The bid changed. Check the current price and try again.';
   if (roster(room, team).length >= squadLimit(room)) return 'Your squad is full.';
-  if (isMock(room) && playerAt(room)[1] !== 'India' && overseasCount(room,team) >= mockOverseasLimit) {
+  const osLimit = overseasLimit(room);
+  if (osLimit != null && playerAt(room)[1] !== 'India' && overseasCount(room,team) >= osLimit) {
     return 'Your overseas slots are full.';
   }
   if (amount > balance(room, team)) return 'Your remaining purse is too low.';
   room.lead = team;
   room.price = amount;
-  room.deadline = Math.min(room.deadline + 5000,now + lotDuration(room));
+  room.deadline = Math.min(room.deadline + bidExtension(room),now + lotDuration(room));
   (room.lotBids ??= room.events.filter(event => event.kind === 'bid' && event.lot === room.lot).reverse())
     .push({team,price:amount});
   room.raised = [team];
@@ -242,11 +270,68 @@ export function requestFinish(room, now) {
   }
 }
 
+export function setSpeed(room, nextSpeed, now) {
+  if (!validSpeeds.includes(nextSpeed)) return false;
+  const oldSpeed = auctionSpeed(room);
+  if (oldSpeed === nextSpeed) return true;
+  const scale = oldSpeed / nextSpeed;
+  if (room.status === 'bidding' && room.deadline != null) {
+    room.deadline = now + Math.max(500, Math.round((room.deadline - now) * scale));
+  } else if (room.status === 'result' && room.nextAt != null) {
+    room.nextAt = now + Math.max(300, Math.round((room.nextAt - now) * scale));
+  } else if (room.status === 'paused' && room.pause) {
+    room.pause.remaining = Math.max(500, Math.round(room.pause.remaining * scale));
+  }
+  room.speed = nextSpeed;
+  addEvent(room,{kind:'speed',price:nextSpeed});
+  return true;
+}
+
+export function skipLot(room, now) {
+  const pausedBidding = room.status === 'paused' && room.pause?.phase === 'bidding';
+  if (room.status !== 'bidding' && !pausedBidding) return 'Skip is only available during active bidding.';
+  if (room.finishRequested) return 'This auction is already closing.';
+  delete room.pause;
+  const sourceIndex = room.order?.[room.lot] ?? room.lot;
+  const skipped = room.skippedLots ??= [];
+  if (!skipped.includes(sourceIndex)) skipped.push(sourceIndex);
+  addEvent(room,{kind:'skip',lot:room.lot});
+  const activeTeams = room.mode === 'online' ? Object.keys(room.seats) : teams.map(([team]) => team);
+  const full = activeTeams.every(team => roster(room,team).length >= squadLimit(room));
+  if (!full && room.lot < lotCount(room) - 1) {
+    room.lot++;
+    startLot(room,now);
+  } else if (!full && startReauction(room,now)) {
+    return null;
+  } else if (room.mode === 'online') {
+    startReview(room);
+  } else {
+    finishAuction(room);
+  }
+  return null;
+}
+
+export function restartLot(room, now) {
+  const pausedBidding = room.status === 'paused' && room.pause?.phase === 'bidding';
+  if (room.status !== 'bidding' && !pausedBidding) return 'Restart intro is only available during active bidding.';
+  delete room.pause;
+  startLot(room,now);
+  addEvent(room,{kind:'restartLot',lot:room.lot});
+  return null;
+}
+
+export function nextLot(room, now) {
+  if (room.status !== 'result') return 'Advance is only available right after a lot closes.';
+  room.nextAt = now;
+  advance(room,now);
+  return null;
+}
+
 export function advance(room, now) {
   if (room.status === 'bidding' && now >= room.deadline) {
     room.status = 'result';
     room.deadline = null;
-    room.nextAt = now + 4200;
+    room.nextAt = now + resultDuration(room);
     const formerBonus = room.lead ? earnedBonus(room,room.lead) : 0;
     if (room.reauctionStart != null) {
       const source = room.order[room.lot];
@@ -284,10 +369,22 @@ export function advance(room, now) {
 function startReauction(room,now) {
   if (room.reauctionStart != null) return false;
   const unsold = room.results.filter(result => !result.team);
-  if (!unsold.length) return false;
+  const skipped = room.skippedLots ?? [];
+  if (!unsold.length && !skipped.length) return false;
   room.order ??= poolFor(room).map((_,index) => index);
+  const soldSources = new Set(room.results.filter(r => r.team).map(r => room.order[r.lot]));
+  const queued = [];
+  const seen = new Set();
+  for (const src of [...unsold.map(({lot}) => room.order[lot]), ...skipped]) {
+    if (src != null && !soldSources.has(src) && !seen.has(src)) {
+      seen.add(src);
+      queued.push(src);
+    }
+  }
+  if (!queued.length) return false;
   room.reauctionStart = room.order.length;
-  room.order.push(...unsold.map(({lot}) => room.order[lot]));
+  room.order.push(...queued);
+  delete room.skippedLots;
   room.lot = room.reauctionStart;
   addEvent(room,{kind:'reauction'});
   startLot(room,now);
@@ -303,11 +400,14 @@ export function finishAuction(room) {
 }
 
 export function practiceBid(room, now, random = Math.random) {
-  if (room.status !== 'bidding' || room.deadline - now > duration - 3200) return false;
+  const triggerWindow = Math.round(3200 / auctionSpeed(room));
+  if (room.status !== 'bidding' || room.deadline - now > lotDuration(room) - triggerWindow) return false;
   if (random() > (room.lead ? 0.40 : 0.72)) return false;
   const next = nextBid(room);
+  const osLimit = overseasLimit(room);
   const choices = teams.filter(([team], index) => {
     if (team === room.host || team === room.lead) return false;
+    if (osLimit != null && playerAt(room)[1] !== 'India' && overseasCount(room,team) >= osLimit) return false;
     const limit = lotBase(room) + 50 + (index * 83 + room.lot * 111) % 525;
     return next <= limit && next <= balance(room,team) && roster(room,team).length < squadLimit(room);
   });

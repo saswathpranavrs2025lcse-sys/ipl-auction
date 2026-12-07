@@ -103,7 +103,7 @@ async function roomRequest(request,store,path,method,user) {
     const since = new URL(request.url).searchParams.get('since');
     return handleRoom(store,user,code,command,{since:since !== null && /^\d+$/.test(since) ? Number(since) : null});
   }
-  if (method === 'POST' && ['join','spectate','settings','start','bid','chat','pause','resume','finish','confirmFinish','kick','trade','tradeReply','addPlayer'].includes(command)) {
+  if (method === 'POST' && ['join','spectate','settings','start','bid','chat','pause','resume','finish','confirmFinish','kick','trade','tradeReply','addPlayer','speed','skip','restartLot','nextLot'].includes(command)) {
     const data = await getBody(request);
     return data ? handleRoom(store,user,code,command,data) : json({error:'Invalid request.'},400);
   }

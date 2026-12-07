@@ -157,8 +157,300 @@ body {
   color: var(--gold);
   font-size: 11px;
   font-weight: 800;
+  white-space: nowrap;
+}
+
+.fit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  border: 1px solid #485b75;
+  background: #182334;
+  color: #dce6f5;
+  white-space: nowrap;
+}
+
+.fit-pill[data-fit="critical"] {
+  border-color: #c9685d;
+  background: #33191c;
+  color: #ffb9b0;
+}
+
+.fit-pill[data-fit="excellent"] {
+  border-color: #419b6b;
+  background: #132c1f;
+  color: #9ff0c1;
+}
+
+.fit-pill[data-fit="good"] {
+  border-color: #5b87c6;
+  background: #16253b;
+  color: #a9ceff;
+}
+
+.fit-pill[data-fit="optional"] {
+  border-color: #8f7749;
+  background: #272115;
+  color: #f3cf87;
+}
+
+.fit-pill[data-fit="low"] {
+  border-color: #465366;
+  background: #141c27;
+  color: #a2afbf;
+}
+
+.stage-stats-btn {
+  padding: 2px 8px;
+  min-height: 24px !important;
+  font-size: 10.5px;
+  font-weight: 700;
+  border-radius: 6px;
+  border: 1px solid #4d617c;
+  background: #1a283b;
+  color: var(--gold);
+}
+
+.stage-stats-btn:hover {
+  background: #263952;
+}
+
+.lot-draw {
+  animation-duration: calc(1050ms / var(--auction-speed, 1)) !important;
+}
+
+.draw-paper {
+  animation-duration: calc(820ms / var(--auction-speed, 1)) !important;
+}
+
+.sale-screen {
+  animation-duration: calc(3850ms / var(--auction-speed, 1)) !important;
+}
+
+/* Host Control Panel */
+.host-controls-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border: 1px solid #384962;
+  border-radius: 11px;
+  background: #111b2a;
+}
+
+.host-controls-card h3 {
+  font-size: 13px;
+  color: var(--gold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.speed-pills {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.speed-pills button {
+  padding: 6px 4px;
+  min-height: 38px;
+  font-size: 13px;
+}
+
+.speed-pills button[aria-pressed="true"] {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #19120a;
+}
+
+.host-flow-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 7px;
+}
+
+.skip-prompt {
+  padding: 10px;
+  border-radius: 9px;
+  border: 1px solid #966634;
+  background: #231b13;
+  display: grid;
+  gap: 8px;
+}
+
+.skip-prompt-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Full 3-Season & Career Player Stats Dialog */
+#player-stats-dialog {
+  width: min(860px, calc(100% - 20px));
+}
+
+.player-stats-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.player-stats-hero h2 {
+  font-size: clamp(20px, 3vw, 27px);
+  margin: 0 0 3px;
+}
+
+.stats-mode-tag {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid #495d79;
+  background: #162436;
+  color: #cfe0f5;
+}
+
+.stats-table-wrap {
+  overflow-x: auto;
+  margin: 8px 0 14px;
+  border: 1px solid #2e3d52;
+  border-radius: 9px;
+  background: #0e1622;
+}
+
+.ipl-stats-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.ipl-stats-table th,
+.ipl-stats-table td {
+  padding: 7px 8px;
+  text-align: right;
+  border-bottom: 1px solid #233043;
+}
+
+.ipl-stats-table th:first-child,
+.ipl-stats-table td:first-child {
+  text-align: left;
+  position: sticky;
+  left: 0;
+  background: #111b29;
+  font-weight: 700;
+}
+
+.ipl-stats-table thead th {
+  color: var(--gold);
+  font-size: 11px;
+  background: #131f2f;
+}
+
+.ipl-stats-table tr.total-row td {
+  font-weight: 800;
+  color: #fff2d6;
+  background: #172437;
+  border-bottom: 0;
+}
+
+.ipl-stats-table td.na-cell {
+  color: #7c8ca1;
+  text-align: center;
+}
+
+.stats-trend-note {
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid #354760;
+  background: #131f30;
+  color: #dce7f7;
+  font-size: 12.5px;
+  margin-bottom: 10px;
+}
+
+/* 12-dimension Team Combination Analysis */
+.team-combo-box {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--edge);
+}
+
+.team-combo-box h3 {
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+
+.team-combo-summary {
+  font-size: 12px;
+  color: var(--gold);
+  margin-bottom: 8px;
+}
+
+.team-combo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.combo-item {
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid #2d3b4f;
+  background: #131e2d;
+  font-size: 11.5px;
+}
+
+.combo-item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.combo-item small {
+  display: block;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.combo-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.combo-badge[data-status="Strong"] { background: #143222; color: #9ff0c1; }
+.combo-badge[data-status="Solid"] { background: #182b45; color: #a7ceff; }
+.combo-badge[data-status="Needs depth"] { background: #2d2414; color: #f6cf86; }
+.combo-badge[data-status="Critical gap"] { background: #381a1d; color: #ffb3aa; }
+
+.player-inspect-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: rgba(239, 189, 112, 0.45);
+  text-underline-offset: 2px;
+  min-height: 0 !important;
+}
+
+.player-inspect-link:hover {
+  color: var(--gold);
 }
 
 .stage-form {
@@ -395,6 +687,10 @@ body {
 }
 
 @media (max-width: 530px) {
+  .team-combo-grid {
+    grid-template-columns: 1fr;
+  }
+
   .player-portrait {
     width: 48px;
     border-radius: 9px;
@@ -422,20 +718,34 @@ body {
 
 @media (max-height: 640px) and (orientation: portrait) {
   .venue-screen .stage-board {
-    padding-top: 7px;
+    padding-block: 6px;
   }
 
   .venue-screen .price-row {
-    margin-top: 5px;
-    padding-block: 5px;
+    margin-top: 4px;
+    padding-block: 4px;
   }
 
   .player-portrait {
-    width: 40px;
+    width: 38px;
   }
 
   .stage-scout {
-    margin-top: 3px;
+    margin-top: 2px;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  .fit-pill,
+  .stage-stats-btn {
+    padding: 2px 6px;
+    font-size: 9.5px;
+    white-space: nowrap;
+  }
+
+  .fit-pill {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .stage-form {

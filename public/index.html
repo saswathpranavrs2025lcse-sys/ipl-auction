@@ -62,7 +62,8 @@
         <button id="room-back" class="text-button" type="button">← Back to home</button>
         <fieldset class="auction-format" id="auction-format" hidden>
           <legend>Auction format</legend>
-          <label><input type="radio" name="auction-format" value="classic" checked><span><strong>Classic</strong><small>Build your squad from scratch.</small></span></label>
+          <label><input type="radio" name="auction-format" value="classic" checked><span><strong>Regular</strong><small>180 active IPL players · Last 3 seasons (2024–2026)</small></span></label>
+          <label><input type="radio" name="auction-format" value="ipl-classic-legends"><span><strong>Classic Legends</strong><small>Fantasy historical mode · 180 IPL legends &amp; career stats</small></span></label>
           <label><input type="radio" name="auction-format" value="ipl-2027-mock"><span><strong>2026 Mock Auction</strong><small>16 Dec 2026 · 100 players from the IPL 2027 shortlist</small></span></label>
         </fieldset>
         <form id="room-lookup" class="room-lookup" hidden>
@@ -165,16 +166,16 @@
 <dialog id="stats-dialog" aria-labelledby="stats-title">
   <div class="dialog-heading"><h2 id="stats-title">Auction stats</h2><button class="icon-button close" type="button" aria-label="Close auction stats">×</button></div>
   <div class="stats-tabs" aria-label="Choose auction stats">
-    <button type="button" class="secondary" data-stats="upcoming">Upcoming</button><button type="button" class="secondary" data-stats="sold">Sold</button><button type="button" class="secondary" data-stats="unsold">Unsold</button><button type="button" class="secondary" data-stats="teams">Balances</button><button type="button" class="secondary" data-stats="overview">Awards</button><button type="button" class="secondary" data-stats="ratings" hidden>Player ratings</button>
-  </div>
-  <div id="rating-search-wrap" class="rating-search" hidden>
-    <label class="sr-only" for="rating-search">Search final player ratings</label>
-    <input id="rating-search" type="search" placeholder="Find a player" autocomplete="off">
+    <button type="button" class="secondary" data-stats="upcoming">Upcoming</button><button type="button" class="secondary" data-stats="sold">Sold</button><button type="button" class="secondary" data-stats="unsold">Unsold</button><button type="button" class="secondary" data-stats="skipped">Skipped</button><button type="button" class="secondary" data-stats="teams">Balances</button><button type="button" class="secondary" data-stats="overview">Awards</button>
   </div>
   <div id="stats-items"></div>
 </dialog>
+<dialog id="player-stats-dialog" aria-labelledby="player-stats-title">
+  <div class="dialog-heading"><div id="player-stats-header"></div><button class="icon-button close" type="button" aria-label="Close player statistics">×</button></div>
+  <div id="player-stats-body"></div>
+</dialog>
 <dialog id="table-dialog" aria-labelledby="table-name"><div class="dialog-heading"><div id="table-title"></div><button class="icon-button close" aria-label="Close table details">×</button></div><div id="table-details"></div></dialog>
-<dialog id="setup-dialog"><div class="dialog-heading"><div><div class="eyebrow">PRACTICE ROOM</div><h2>Choose your franchise</h2></div><button class="icon-button close" aria-label="Close team picker">×</button></div><p>Take a table and bid against nine computer-controlled teams.</p><div id="team-picker" class="team-picker"></div><button id="start" class="primary">Start auction</button></dialog>
+<dialog id="setup-dialog"><div class="dialog-heading"><div><div class="eyebrow">PRACTICE ROOM</div><h2>Choose your franchise</h2></div><button class="icon-button close" aria-label="Close team picker">×</button></div><p>Take a table and bid against nine computer-controlled teams.</p><fieldset class="auction-format" id="practice-format"><legend>Mode</legend><label><input type="radio" name="practice-format" value="classic" checked><span><strong>Regular</strong><small>Last 3 IPL seasons (2024–2026)</small></span></label><label><input type="radio" name="practice-format" value="ipl-classic-legends"><span><strong>Classic Legends</strong><small>Fantasy historical mode · 180 IPL legends</small></span></label></fieldset><div id="team-picker" class="team-picker"></div><button id="start" class="primary">Start auction</button></dialog>
 <dialog id="invite-dialog" aria-labelledby="invite-title">
   <div class="dialog-heading"><h2 id="invite-title">Invite friends</h2><button class="icon-button close" type="button" aria-label="Close invite">×</button></div>
   <p>Room code <strong id="invite-code"></strong></p>
@@ -189,7 +190,11 @@
     </div>
     <label class="setting-toggle" id="mystery-setting"><input type="checkbox" name="mystery"><span><strong>Mystery lots</strong><small>Three surprise players are revealed when their lots close.</small></span></label>
     <label class="setting-toggle" data-classic-setting><input type="checkbox" name="bonus"><span><strong>Variety bonus</strong><small>Earn ₹5 Cr once when your squad covers three roles.</small></span></label>
-    <div class="settings-row" data-classic-setting><label>Maximum squad size<select name="squad"><option value="13">13 players</option><option value="14">14 players</option><option value="15" selected>15 players</option></select></label></div>
+    <div class="settings-row" data-classic-setting>
+      <label>Maximum squad size<select name="squad"><option value="13">13 players</option><option value="14">14 players</option><option value="15" selected>15 players</option><option value="18" data-legends-option>18 players</option><option value="25" data-legends-option>25 players</option></select></label>
+      <label data-legends-setting hidden>Overseas limit<select name="overseas"><option value="4">4 overseas</option><option value="6">6 overseas</option><option value="8" selected>8 overseas</option></select></label>
+      <label data-legends-setting hidden>Player pool<select name="poolSize"><option value="180" selected>Full 180 Legends</option><option value="120">Top 120 Icons</option><option value="90">Top 90 Marquee</option></select></label>
+    </div>
     <p id="mock-settings-note" class="room-rules" hidden>Official starting purses, 25 squad places and up to 8 overseas players per team.</p>
     <button class="primary" type="submit">Save settings</button>
   </form>
@@ -223,7 +228,31 @@
   <p class="dialog-message" data-room-message role="status"></p>
 </dialog>
 <dialog id="managers-dialog" aria-labelledby="managers-title">
-  <div class="dialog-heading"><h2 id="managers-title">Manage players</h2><button type="button" class="icon-button close" aria-label="Close player management">×</button></div>
+  <div class="dialog-heading"><div><div class="eyebrow">HOST CONTROL PANEL</div><h2 id="managers-title">Auction &amp; room controls</h2></div><button type="button" class="icon-button close" aria-label="Close host control panel">×</button></div>
+  <section class="host-controls-card" id="host-flow-panel">
+    <h3>Auction speed</h3>
+    <div class="speed-pills" id="speed-pills" role="group" aria-label="Auction speed">
+      <button type="button" class="secondary" data-speed="0.5">0.5x</button>
+      <button type="button" class="secondary" data-speed="1">1x</button>
+      <button type="button" class="secondary" data-speed="1.5">1.5x</button>
+      <button type="button" class="secondary" data-speed="2">2x</button>
+      <button type="button" class="secondary" data-speed="3">3x</button>
+    </div>
+    <div class="host-flow-actions">
+      <button type="button" class="secondary" id="host-flow-pause">Pause</button>
+      <button type="button" class="secondary" id="host-skip-btn">Skip player</button>
+      <button type="button" class="secondary" id="host-restart-lot">Restart intro</button>
+      <button type="button" class="secondary" id="host-next-lot">Next player</button>
+      <button type="button" class="secondary" id="host-end-auction">End auction</button>
+    </div>
+    <div id="skip-prompt" class="skip-prompt" hidden>
+      <p id="skip-message">Skip the current player and return them to a later round without marking them unsold?</p>
+      <div class="skip-prompt-actions">
+        <button class="primary" id="skip-confirm" type="button">Confirm skip</button>
+        <button class="secondary" id="skip-cancel" type="button">Cancel</button>
+      </div>
+    </div>
+  </section>
   <form id="guest-player-form" class="trade-form" hidden>
     <h3>Add a guest player</h3>
     <label>Player name<input name="name" maxlength="40" required></label>
@@ -241,8 +270,7 @@
 </dialog>
 <dialog id="results-dialog" aria-labelledby="results-title">
   <div class="dialog-heading"><h2 id="results-title">Auction results</h2><button class="icon-button close" aria-label="Close results">×</button></div>
-  <p class="results-method">Player ratings 60% · Lineup composition 40%</p>
-  <button class="secondary" id="finished-player-ratings" type="button">View all player ratings</button>
+  <p class="results-method">Standings evaluated from playing XI strength, squad balance &amp; match-winning composition</p>
   <p id="no-winner" class="result-reason" hidden>No team fielded an eligible lineup.</p>
   <div id="results-podium" class="results-podium" aria-label="Top three teams"></div>
   <div class="results-grid">
@@ -258,13 +286,13 @@
   <div id="podium-card" aria-live="polite"></div>
 </dialog>
 <dialog id="sound-dialog" aria-labelledby="sound-title">
-  <div class="dialog-heading"><div><div class="eyebrow">AUDIO ENGINE</div><h2 id="sound-title">Sound &amp; ambience</h2></div><button class="icon-button close" type="button" aria-label="Close audio settings">×</button></div>
-  <p>Pre-buffered WebAudio synthesis with instant bid response and separate channel levels.</p>
+  <div class="dialog-heading"><div><div class="eyebrow">AUDIO ENGINE</div><h2 id="sound-title">Auction sound mixer</h2></div><button class="icon-button close" type="button" aria-label="Close audio settings">×</button></div>
+  <p>Pre-buffered auction cues with zero background noise loops and instant bid response.</p>
   <label class="setting-toggle"><input type="checkbox" id="sound-mute-switch"><span><strong>Mute all auction audio</strong><small>Persists across reloads on this device.</small></span></label>
   <div class="sound-mixer">
-    <label class="sound-slider"><span>Auction SFX <small>(bids, gavel, countdown)</small><strong id="vol-sfx-val">85%</strong></span><input type="range" id="vol-sfx" min="0" max="100" step="5" value="85"></label>
-    <label class="sound-slider"><span>Hall ambience <small>(room murmur &amp; podium bed)</small><strong id="vol-ambience-val">30%</strong></span><input type="range" id="vol-ambience" min="0" max="100" step="5" value="30"></label>
-    <label class="sound-slider"><span>Mic &amp; cues <small>(announcements &amp; intros)</small><strong id="vol-voice-val">80%</strong></span><input type="range" id="vol-voice" min="0" max="100" step="5" value="80"></label>
+    <label class="sound-slider"><span>Bid &amp; gavel SFX <small>(bids, sold, unsold)</small><strong id="vol-bids-val">85%</strong></span><input type="range" id="vol-bids" min="0" max="100" step="5" value="85"></label>
+    <label class="sound-slider"><span>Countdown &amp; alerts <small>(ticks, final warning)</small><strong id="vol-countdown-val">80%</strong></span><input type="range" id="vol-countdown" min="0" max="100" step="5" value="80"></label>
+    <label class="sound-slider"><span>Intros &amp; ceremonies <small>(player intro, mic, podium)</small><strong id="vol-announcements-val">80%</strong></span><input type="range" id="vol-announcements" min="0" max="100" step="5" value="80"></label>
   </div>
   <div class="sound-preview-actions">
     <button type="button" class="secondary" data-sfx-test="bidConfirm">Test bid</button>
