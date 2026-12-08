@@ -91,13 +91,14 @@ async function route(request,env,serveStatic) {
       },ok ? 200 : 503);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      const suspended = storage !== 'redis' && /suspend|quota|limit/i.test(msg);
+      const blobDown = storage === 'blob';
+      const suspended = blobDown || /suspend|quota|limit/i.test(msg);
       return json({
         storage,
         status:suspended ? 'quota_exceeded' : 'unavailable',
         multiplayer:'unavailable',
         error:suspended
-          ? 'Online room storage quota reached. Connect Upstash Redis in Vercel Storage or play Solo Practice.'
+          ? 'Online room Blob storage quota reached or suspended. Configure Upstash Redis in Vercel, or play Solo Practice.'
           : 'Online auction service is temporarily unavailable. Please try again.'
       },503);
     }

@@ -221,6 +221,9 @@ async function checkViewportMatrix(browser, baseUrl, errors) {
       assert.ok(hostMetrics.inputFontSize >= 16, `${label} #guest-name fontSize ${hostMetrics.inputFontSize} < 16px`);
     }
     assert.ok(hostMetrics.teamHeight >= 43, `${label} team option height ${hostMetrics.teamHeight} < 43px`);
+    if (vp.width >= 1280 && vp.height >= 800) {
+      await assertInViewport(page, '#room-enter', `${label} host-create-button`);
+    }
 
     // Enter Solo Practice
     await page.click('#room-back');

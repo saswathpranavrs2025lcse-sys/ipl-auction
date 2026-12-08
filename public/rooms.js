@@ -45,6 +45,7 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
   let failedPolls = 0;
   let mode = 'home';
   let auctionFormat = 'classic';
+  let unavailableReason = '';
   let lookup = null;
   let chosen = null;
   let busy = false;
@@ -276,7 +277,7 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     mode = value;
     chosen = null;
     lookup = null;
-    showStatus();
+    showStatus(unavailableReason);
     renderPicker();
   }
 
@@ -334,14 +335,16 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
       if (health?.multiplayer !== 'available') {
         throw new Error(health?.error || 'Online multiplayer is unavailable right now.');
       }
+      unavailableReason = '';
       ready = true;
       updateEnter();
       showStatus();
       if (code) await findRoom(code);
     } catch (error) {
+      unavailableReason = error.message;
       ready = false;
       updateEnter();
-      showStatus(error.message);
+      showStatus(unavailableReason);
     }
   }
 

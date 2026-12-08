@@ -25,7 +25,7 @@ input:not([type=checkbox]), select { background: #0d141d; border-color: #384456;
 input:not([type=checkbox])::placeholder { color: #99a7b9; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline-offset: 2px; }
 
-.room-home { padding-block: clamp(18px,4vh,42px); }
+.room-home { padding-block: clamp(12px,2.5vh,28px); }
 .home-grid { width: min(calc(100% - 36px),1180px); grid-template-columns: 1.35fr minmax(360px,1fr); align-items: stretch; gap: 18px; }
 .home-art {
   min-height: 510px; align-items: flex-end; padding: clamp(22px,4vw,52px); border-radius: 16px;
@@ -36,7 +36,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline-offset
 .home-intro { border-left: 2px solid var(--gold); padding-left: clamp(12px,2vw,23px); }
 .home-art h1 { margin: 0 0 10px; font: 760 clamp(52px,6vw,96px)/.96 var(--title); letter-spacing: -.074em; }
 .home-art p { max-width: 33ch; color: #d2dae5; font-size: 16px; line-height: 1.5; }
-.home-card { align-self: center; background: var(--surface); border-color: var(--edge); border-radius: 16px; padding: clamp(18px,2.4vw,30px); }
+.home-card { align-self: center; background: var(--surface); border-color: var(--edge); border-radius: 16px; padding: clamp(16px,2vw,24px); }
 .home-card h2 { font-size: 23px; letter-spacing: -.025em; }
 .home-card .room-rules { color: var(--muted); margin-bottom: 17px; }
 .home-card input:not([type=checkbox]) { min-height: 44px; }
@@ -685,11 +685,11 @@ dialog { background: #151d28; border-color: #455168; }
 .room-entry-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
 .room-entry-actions button { min-height: 48px; font-size: 15px; }
 #room-back { margin-bottom: 12px; }
-.auction-format { margin: 0 0 14px; padding: 0; border: 0; }
-.auction-format legend { margin-bottom: 6px; font-size: 13px; font-weight: 650; }
-.auction-format label { display: flex; align-items: center; gap: 10px; padding: 9px 10px; margin-bottom: 5px; border: 1px solid var(--edge); border-radius: 8px; cursor: pointer; }
+.auction-format { margin: 0 0 10px; padding: 0; border: 0; }
+.auction-format legend { margin-bottom: 5px; font-size: 13px; font-weight: 650; }
+.auction-format label { display: flex; align-items: center; gap: 10px; padding: 6px 9px; margin-bottom: 4px; border: 1px solid var(--edge); border-radius: 8px; cursor: pointer; }
 .auction-format label:has(:checked) { border-color: #d5a655; background: #d5a65514; }
-.auction-format small, .team-option small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; font-weight: 500; }
+.auction-format small, .team-option small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; font-weight: 500; }
 .retained-preview { margin: 8px 0; padding: 9px 10px; border: 1px solid var(--edge); border-radius: 8px; font-size: 13px; }
 .retained-preview summary { cursor: pointer; }
 .retained-preview ul { max-height: 138px; overflow: auto; padding-left: 20px; color: var(--muted); line-height: 1.5; }
