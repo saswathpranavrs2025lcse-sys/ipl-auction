@@ -200,7 +200,7 @@ async function checkViewportMatrix(browser, baseUrl, errors) {
     await assertNoHorizontalOverflow(page, `${label} home`);
 
     // Home screen controls & touch ergonomics
-    for (const sel of ['#create-tab', '#join-tab', '#back-practice']) {
+    for (const sel of ['#create-tab', '#join-tab', '#back-practice', '#back-practice-classic']) {
       const box = await assertInViewport(page, sel, `${label} home`);
       assert.ok(box.height >= 44, `${label} home ${sel} height ${box.height} < 44`);
     }

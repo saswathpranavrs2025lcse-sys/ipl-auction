@@ -51,6 +51,7 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
   let lookupRequest = 0;
   const startingUrl = new URL(location.href);
   const passedCode = startingUrl.searchParams.get('room');
+  const passedSolo = startingUrl.searchParams.get('solo');
   const invite = validCode.test(passedCode ?? '') ? passedCode : null;
 
   function showStatus(copy='') {
@@ -201,13 +202,13 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     queuePoll();
   }
 
-  function goPractice() {
+  function goPractice(format = 'classic') {
     clearTimeout(timer);
     abortPendingPoll();
     active = null;
     replaceRoomUrl(null);
     renderBar();
-    onPractice();
+    onPractice(format);
     showAuction();
   }
 
@@ -411,7 +412,8 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     try { enter(await request('/api/rooms/' + button.dataset.code)); }
     catch (error) { showStatus(error.message); }
   };
-  $('back-practice').onclick = goPractice;
+  $('back-practice').onclick = () => goPractice('classic');
+  $('back-practice-classic')?.addEventListener('click',() => goPractice(classicFormat));
   $('resume-room').onclick = () => { if (active) enter(active); };
   $('host-action').onclick = event => command(event.currentTarget.dataset.command);
   $('share-room').onclick = () => $('invite-dialog').showModal();
@@ -471,6 +473,7 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     return entry;
   }
 
-  open(invite);
+  if (passedSolo === 'classic' || passedSolo === classicFormat) goPractice(classicFormat);
+  else open(invite);
   return {command,sendChat,open,hasActiveRoom:() => !!active,refresh:() => queuePoll(0),abortPoll:abortPendingPoll};
 }

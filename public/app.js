@@ -1803,7 +1803,8 @@ const online = onlineRooms({
     }
     if (finalSale) showSale(room.results.at(-1));
   },
-  onPractice() {
+  onPractice(format = 'classic') {
+    practiceFormat = format;
     reset();
   }
 });
