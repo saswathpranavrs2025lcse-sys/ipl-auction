@@ -114,16 +114,16 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
 
   function queuePoll(delay) {
     clearTimeout(timer);
-    if (!active) return;
+    if (!active || document.hidden) return;
     const phase = active.room.status;
-    let regular = document.hidden ? 25000 : phase === 'finished' ? 25000 : phase === 'waiting' ? 1800 : 1200;
-    if (!document.hidden && (phase === 'bidding' || phase === 'result')) {
+    let regular = phase === 'finished' ? 45000 : phase === 'waiting' ? 1600 : 1200;
+    if (phase === 'bidding' || phase === 'result') {
       const boundary = phase === 'bidding' ? active.room.deadline : active.room.nextAt;
       const remaining = boundary - (Date.now() + active.clockOffset);
-      regular = remaining <= 1500 ? Math.max(120,Math.min(400,remaining + 40)) : 900;
+      regular = remaining <= 1200 ? Math.max(200,Math.min(450,remaining + 50)) : 900;
     }
-    if (!document.hidden && isChatOpen()) regular = Math.min(regular,phase === 'finished' ? 3000 : 500);
-    const retry = Math.min(30000,1500 * 2 ** failedPolls);
+    if (isChatOpen()) regular = Math.min(regular,phase === 'finished' ? 3000 : 500);
+    const retry = Math.min(60000,1500 * 2 ** failedPolls);
     timer = setTimeout(poll,failedPolls ? retry : delay ?? regular);
   }
 
@@ -160,9 +160,9 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
           showStatus(error.message);
           return;
         }
-        failedPolls++;
-        $('room-seats').textContent = 'Connection interrupted · retrying';
-        $('room-seats').title = 'Room progress will sync once the connection returns.';
+        failedPolls = error.status === 503 ? Math.max(failedPolls + 1,5) : failedPolls + 1;
+        $('room-seats').textContent = error.status === 503 ? 'Storage quota reached · Play Solo Practice' : 'Connection interrupted · retrying';
+        $('room-seats').title = 'Room progress will sync once room storage is available.';
       }
     } finally {
       if (activePollController === controller) activePollController = null;

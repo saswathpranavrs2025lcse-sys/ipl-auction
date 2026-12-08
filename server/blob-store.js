@@ -30,20 +30,22 @@ export function blobStore(token) {
       if (!result || result.statusCode === 404) return null;
       if (result.statusCode !== 200) throw new Error('Could not read room');
       const room = await new Response(result.stream).json();
-      let etag = result.blob.etag;
-      if (etag.startsWith('W/') || result.headers.get('content-encoding')) {
-        // HTTP compression can change the response ETag. Confirm it still represents
-        // the current object before using the storage ETag for a conditional write.
-        const metadata = await head(path,{token});
+      const etag = result.blob.etag;
+      const needsHead = etag.startsWith('W/') || Boolean(result.headers.get('content-encoding'));
+      return {room,version:room.revision,etag,needsHead};
+    },
+    async save(code,room,record) {
+      let etag = record.etag;
+      if (record.needsHead) {
+        // Resolve the authoritative storage ETag only when actually writing, avoiding
+        // paid/quota-limited Blob HEAD operations on read-only state polls.
+        const metadata = await head(pathname(code),{token});
         const identity = value => value.replace(/^W\//,'').replace(/-(br|gzip|deflate|zstd)"$/,'"');
         if (identity(etag) === identity(metadata.etag)) etag = metadata.etag;
       }
-      return {room,version:room.revision,etag};
-    },
-    async save(code,room,record) {
-      if (!record.etag) throw new Error('Room version unavailable');
+      if (!etag) throw new Error('Room version unavailable');
       try {
-        await put(pathname(code),JSON.stringify(room),{...options,contentType:'application/octet-stream',allowOverwrite:true,ifMatch:record.etag});
+        await put(pathname(code),JSON.stringify(room),{...options,contentType:'application/octet-stream',allowOverwrite:true,ifMatch:etag});
         return true;
       } catch (error) {
         if (error instanceof BlobPreconditionFailedError) return false;
