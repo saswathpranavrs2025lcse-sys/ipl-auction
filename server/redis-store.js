@@ -33,6 +33,14 @@ function base64ToBytes(encoded) {
   return bytes;
 }
 
+const HEALTH_LUA = [
+  "redis.call('SET', KEYS[1], ARGV[1], 'EX', 30)",
+  "local v = redis.call('GET', KEYS[1])",
+  "local ttl = redis.call('TTL', KEYS[1])",
+  "if v ~= ARGV[1] or ttl <= 0 then return 0 end",
+  'return 1'
+].join('\n');
+
 export function redisStore(url, token, fetchImpl = fetch) {
   const endpoint = String(url).replace(/\/+$/, '');
   const headers = {
@@ -95,6 +103,11 @@ export function redisStore(url, token, fetchImpl = fetch) {
         expected, JSON.stringify(room), String(room.revision), String(TTL_SECONDS)
       ]);
       return Number(saved) === 1;
+    },
+    async health() {
+      const stamp = String(Date.now());
+      const ok = await command(['EVAL', HEALTH_LUA, 1, 'auction:health', stamp]);
+      return Number(ok) === 1;
     }
   };
 }

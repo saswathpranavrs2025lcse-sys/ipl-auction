@@ -5,6 +5,10 @@
   "outputDirectory": "public",
   "rewrites": [
     {
+      "source": "/api/health",
+      "destination": "/api/auction?route=api/health"
+    },
+    {
       "source": "/api/gifs",
       "destination": "/api/auction?route=api/gifs"
     },

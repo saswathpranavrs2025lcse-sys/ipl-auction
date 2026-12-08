@@ -51,6 +51,10 @@ export function blobStore(token) {
         if (error instanceof BlobPreconditionFailedError) return false;
         throw error;
       }
+    },
+    async health() {
+      const result = await get(pathname('000000'),{...options,useCache:true,abortSignal:AbortSignal.timeout(2500)});
+      return !result || result.statusCode === 200 || result.statusCode === 404;
     }
   };
 }

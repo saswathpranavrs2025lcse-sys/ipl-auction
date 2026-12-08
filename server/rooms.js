@@ -237,7 +237,7 @@ function makeChange(room,user,command,data,now) {
     if (room.status !== 'waiting') return error('This auction has already started.',409);
     const name = displayName(data.name);
     if (!name || name.length > 30) return error('Enter a name of up to 30 characters.');
-    if (Object.keys(room.members).length >= teams.length) return error('This room is full.',409);
+    if (Object.keys(room.members).length >= teams.length) return error('This auction room has reached its participant limit.',409);
     if (!knownTeam(data.team)) return error('Choose a franchise to join.');
     if (room.members[data.team]) return error('That franchise table is already taken.',409);
     room.members[data.team] = user.subject;
@@ -394,7 +394,7 @@ export async function handleRoom(store,user,code,command,data) {
   if (!roomCode.test(code)) return error('Enter a six-digit room code.');
   for (let attempt=0;attempt<8;attempt++) {
     const record = await store.load(code);
-    if (!record) return error('Room code is unavailable.',404);
+    if (!record) return error('Invalid or expired room code.',404);
     const room = record.room;
     if (room.kicked?.includes(user.subject)) return error('The host removed you from this room.',403);
     const team = getTeam(room,user);

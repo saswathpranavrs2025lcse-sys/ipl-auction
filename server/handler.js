@@ -71,7 +71,19 @@ async function route(request,env,serveStatic) {
     return method === 'GET' ? serveStatic(url) : json({error:'Method not allowed.'},405);
   }
   if (method === 'GET' && path === '/api/gifs') return json({apiKey:env.giphyWebApiKey || null});
-  if (!env.store || !env.sessionKey) return json({error:'The room service is unavailable.'},503);
+  if (method === 'GET' && path === '/api/health') {
+    const storage = env.storageType || (env.DB ? 'sqlite' : env.store ? 'custom' : 'none');
+    if (!env.store || !env.sessionKey) return json({storage:'none',status:'not_configured'},503);
+    try {
+      const ok = env.store.health ? await env.store.health() : true;
+      return json({storage,status:ok ? 'connected' : 'unavailable'},ok ? 200 : 503);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      const suspended = /suspend|quota|limit/i.test(msg);
+      return json({storage,status:suspended ? 'quota_exceeded' : 'unavailable'},503);
+    }
+  }
+  if (!env.store || !env.sessionKey) return json({error:'Online multiplayer storage is not configured. Please configure Upstash Redis.'},503);
   if (method === 'POST' && request.headers.get('Origin') !== url.origin) return json({error:'Invalid request origin.'},403);
   const user = await guest(request,env.sessionKey);
   const response = await roomRequest(request,env.store,path,method,user);
@@ -116,9 +128,9 @@ export async function handleRequest(request,env,serveStatic = () => json({error:
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       console.error('Auction request failed',err instanceof Error ? err.name + ': ' + msg : 'unknown');
-      if (/suspend|quota|limit/i.test(msg)) {
+      if (env.storageType !== 'redis' && /suspend|quota|limit/i.test(msg)) {
         return json({error:'Online room storage quota reached. Play Solo Practice anytime, or connect Upstash Redis in Vercel Storage.'},503);
       }
-      return json({error:'The auction service is temporarily unavailable.'},503);
+      return json({error:'Online auction service is temporarily unavailable. Please try again.'},503);
     }
 }

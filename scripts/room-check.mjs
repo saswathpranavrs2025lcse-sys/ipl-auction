@@ -779,8 +779,11 @@ const mockRedisFetch = async (url, init) => {
   else if (cmd === 'SET') { kv.set(args[1],args[2]); result = 'OK'; }
   else if (cmd === 'DEL') { result = kv.delete(args[1]) ? 1 : 0; }
   else if (cmd === 'EVAL') {
-    const [, script, , k1, k2, a1, a2, a3] = args;
-    if (script.includes('EXISTS')) {
+    const [, script, nKeys, k1, k2, a1, a2, a3] = args;
+    if (script.includes('TTL')) {
+      kv.set(k1,k2);
+      result = kv.get(k1) === k2 ? 1 : 0;
+    } else if (script.includes('EXISTS')) {
       if (kv.has(k1)) result = 0;
       else { kv.set(k1,a1); kv.set(k2,a2); result = 1; }
     } else {
@@ -791,7 +794,16 @@ const mockRedisFetch = async (url, init) => {
   return Response.json({result});
 };
 const rStore = redisStore('https://example.upstash.io','test-redis-token',mockRedisFetch);
-const rEnv = {store:rStore,sessionKey:'redis-test-session-key'};
+const rEnv = {store:rStore,storageType:'redis',sessionKey:'redis-test-session-key'};
+const rHealthRes = await handleRequest(new Request(origin+'/api/health'),rEnv);
+assert.equal(rHealthRes.status,200);
+assert.deepEqual(await rHealthRes.json(),{storage:'redis',status:'connected'});
+const notConfRes = await handleRequest(new Request(origin+'/api/health'),{});
+assert.equal(notConfRes.status,503);
+assert.deepEqual(await notConfRes.json(),{storage:'none',status:'not_configured'});
+const unconfRoomRes = await handleRequest(new Request(origin+'/api/me'),{});
+assert.equal(unconfRoomRes.status,503);
+assert.match((await unconfRoomRes.json()).error,/Upstash Redis/i);
 const rHostRes = await handleRequest(new Request(origin+'/api/me'),rEnv);
 assert.equal(rHostRes.status,200);
 const rCookie = rHostRes.headers.getSetCookie()[0].split(';',1)[0];
