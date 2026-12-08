@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { localDatabase } from './database.mjs';
 import worker from '../dist/server/index.js';
+import { redisStore } from '../server/redis-store.js';
+import { handleRequest } from '../server/handler.js';
 import { advance, auctionSpeed, balance, bidExtension, classicFormat, lotCount, makeRoom, nextBid, nextLot, overseasCount, overseasLimit, playerAt, players, restartLot, roster, setSpeed, skipLot, squadLimit, teams, currentPool, currentRatingVersion, bid as placeBid } from '../public/game.js';
 import { classicPlayers } from '../public/classic-players.js';
 
@@ -765,3 +767,62 @@ const fit = playerTeamFit(gradeRoom,'CHE',kohliPlayer);
 assert.ok(['Critical squad requirement','Excellent team fit','Good team fit','Optional purchase','Low priority'].includes(fit.label));
 assert.ok(fit.reason.length > 0);
 console.log('Passed Classic mode, configurable setup, host speed/skip/restart/next controls, 3-season Cricsheet stats, and team fit analysis.');
+
+// Verify redisStore adapter (create NX, load, CAS save, stickers, quota error handling)
+const kv = new Map();
+const mockRedisFetch = async (url, init) => {
+  assert.equal(init.headers.Authorization,'Bearer test-redis-token');
+  const args = JSON.parse(init.body);
+  const [cmd] = args;
+  let result = null;
+  if (cmd === 'GET') result = kv.get(args[1]) ?? null;
+  else if (cmd === 'SET') { kv.set(args[1],args[2]); result = 'OK'; }
+  else if (cmd === 'DEL') { result = kv.delete(args[1]) ? 1 : 0; }
+  else if (cmd === 'EVAL') {
+    const [, script, , k1, k2, a1, a2, a3] = args;
+    if (script.includes('EXISTS')) {
+      if (kv.has(k1)) result = 0;
+      else { kv.set(k1,a1); kv.set(k2,a2); result = 1; }
+    } else {
+      if (kv.get(k2) !== a1) result = 0;
+      else { kv.set(k1,a2); kv.set(k2,a3); result = 1; }
+    }
+  }
+  return Response.json({result});
+};
+const rStore = redisStore('https://example.upstash.io','test-redis-token',mockRedisFetch);
+const rEnv = {store:rStore,sessionKey:'redis-test-session-key'};
+const rHostRes = await handleRequest(new Request(origin+'/api/me'),rEnv);
+assert.equal(rHostRes.status,200);
+const rCookie = rHostRes.headers.getSetCookie()[0].split(';',1)[0];
+const rCreate = await handleRequest(new Request(origin+'/api/rooms',{
+  method:'POST',headers:{Origin:origin,Cookie:rCookie,'Content-Type':'application/json'},
+  body:JSON.stringify({name:'Redis Host',team:'MUM'})
+}),rEnv);
+assert.equal(rCreate.status,201);
+const rCode = (await rCreate.json()).room.code;
+assert.equal(await rStore.create(rCode,{revision:0}),false);
+const rLoaded = await rStore.load(rCode);
+assert.equal(rLoaded.version,0);
+assert.equal(await rStore.save(rCode,{...rLoaded.room,revision:1},{version:99}),false);
+const rStickerRes = await handleRequest(new Request(origin+'/api/rooms/'+rCode+'/sticker',{
+  method:'POST',headers:{Origin:origin,Cookie:rCookie},body:png
+}),rEnv);
+assert.equal(rStickerRes.status,200);
+const rStickerId = (await rStickerRes.json()).room.chat[0].image;
+const rStickerFetch = await handleRequest(new Request(origin+'/api/rooms/'+rCode+'/stickers/'+rStickerId,{
+  headers:{Cookie:rCookie}
+}),rEnv);
+assert.equal(rStickerFetch.status,200);
+assert.deepEqual(new Uint8Array(await rStickerFetch.arrayBuffer()),png);
+
+const suspendedRes = await handleRequest(new Request(origin+'/api/rooms',{
+  method:'POST',headers:{Origin:origin,Cookie:rCookie,'Content-Type':'application/json'},
+  body:JSON.stringify({name:'Host',team:'MUM'})
+}),{
+  sessionKey:'k',
+  store:{ async create() { throw new Error('Store is suspended: limits-exceeded-suspended'); } }
+});
+assert.equal(suspendedRes.status,503);
+assert.match((await suspendedRes.json()).error,/Upstash Redis/i);
+console.log('Passed redisStore CAS/sticker round-trip and quota suspension messaging.');

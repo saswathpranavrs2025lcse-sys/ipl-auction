@@ -116,13 +116,13 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     clearTimeout(timer);
     if (!active) return;
     const phase = active.room.status;
-    let regular = document.hidden ? 20000 : phase === 'finished' ? 8000 : 1200;
+    let regular = document.hidden ? 25000 : phase === 'finished' ? 25000 : phase === 'waiting' ? 1800 : 1200;
     if (!document.hidden && (phase === 'bidding' || phase === 'result')) {
       const boundary = phase === 'bidding' ? active.room.deadline : active.room.nextAt;
       const remaining = boundary - (Date.now() + active.clockOffset);
-      regular = Math.min(250,Math.max(80,remaining + 35));
+      regular = remaining <= 1500 ? Math.max(120,Math.min(400,remaining + 40)) : 900;
     }
-    if (!document.hidden && isChatOpen()) regular = Math.min(regular,350);
+    if (!document.hidden && isChatOpen()) regular = Math.min(regular,phase === 'finished' ? 3000 : 500);
     const retry = Math.min(30000,1500 * 2 ** failedPolls);
     timer = setTimeout(poll,failedPolls ? retry : delay ?? regular);
   }

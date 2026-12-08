@@ -114,7 +114,11 @@ export async function handleRequest(request,env,serveStatic = () => json({error:
     try {
       return await route(request,env,serveStatic);
     } catch (err) {
-      console.error('Auction request failed',err instanceof Error ? err.name : 'unknown');
+      const msg = err instanceof Error ? err.message : '';
+      console.error('Auction request failed',err instanceof Error ? err.name + ': ' + msg : 'unknown');
+      if (/suspend|quota|limit/i.test(msg)) {
+        return json({error:'Online room storage quota reached. Play Solo Practice anytime, or connect Upstash Redis in Vercel Storage.'},503);
+      }
       return json({error:'The auction service is temporarily unavailable.'},503);
     }
 }
