@@ -11,7 +11,7 @@ export const teams = [
   ['CHE','Chennai Super Kings','#f6c54d'], ['MUM','Mumbai Indians','#65a9ff'],
   ['BLR','Royal Challengers Bengaluru','#f6757f'], ['KOL','Kolkata Knight Riders','#b192ff'],
   ['HYD','Sunrisers Hyderabad','#ff9a62'], ['DEL','Delhi Capitals','#579afb'],
-  ['PUN','Punjab Kings','#ff7885'], ['RAJ','Rajasthan Royals','#f3a0d5'],
+  ['PUN','Punjab Kings','#ff7885'],
   ['GUJ','Gujarat Titans','#d8b888'], ['LUC','Lucknow Super Giants','#81d5ff']
 ];
 

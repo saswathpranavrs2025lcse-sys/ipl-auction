@@ -243,7 +243,7 @@ async function checkViewportMatrix(browser, baseUrl, errors) {
       const dock = document.querySelector('.dock')?.getBoundingClientRect();
       const bidStyle = getComputedStyle(document.getElementById('bid'));
       const pins = [...document.querySelectorAll('#tables .table-pin')];
-      const allPinsVisible = pins.length === 10 && pins.every(pin => {
+      const allPinsVisible = pins.length === 9 && pins.every(pin => {
         const r = pin.getBoundingClientRect();
         return r.width > 0 && r.height > 0;
       });
@@ -256,7 +256,7 @@ async function checkViewportMatrix(browser, baseUrl, errors) {
         allPinsVisible
       };
     });
-    assert.ok(layoutCheck.allPinsVisible, `${label}: not all 10 table pins rendered cleanly`);
+    assert.ok(layoutCheck.allPinsVisible, `${label}: not all 9 table pins rendered cleanly`);
     assert.equal(layoutCheck.touchAction, 'manipulation', `${label}: #bid missing touch-action: manipulation`);
     assert.ok(layoutCheck.stageBottom <= layoutCheck.tablesTop + 2,
       `${label}: .stage-board overlaps #tables (${layoutCheck.stageBottom} > ${layoutCheck.tablesTop})`);
@@ -372,7 +372,7 @@ async function checkViewportMatrix(browser, baseUrl, errors) {
     assert.ok(stageCheck.hasStatsBtn, `${label}: missing #stage-stats-btn`);
     assert.ok(stageCheck.status.length > 0, `${label}: missing lot status pill`);
     assert.match(stageCheck.nextHint, /Next:/, `${label}: missing next bid hint`);
-    assert.equal(stageCheck.metasCount, 10, `${label}: expected purse/squad meta on all 10 table pins`);
+    assert.equal(stageCheck.metasCount, 9, `${label}: expected purse/squad meta on all 9 table pins`);
     assert.match(stageCheck.myStats, /left\)/, `${label}: missing remaining slots in dock`);
     assert.match(stageCheck.myStats, /Overseas/, `${label}: missing overseas count in dock`);
 

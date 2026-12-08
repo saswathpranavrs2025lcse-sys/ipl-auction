@@ -16,7 +16,7 @@ function icon(name) {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + '</svg>';
 }
 const teamById = Object.fromEntries(teams.map(team => [team[0],team]));
-const franchiseCodes = {CHE:'CSK',MUM:'MI',BLR:'RCB',KOL:'KKR',HYD:'SRH',DEL:'DC',PUN:'PBKS',RAJ:'RR',GUJ:'GT',LUC:'LSG'};
+const franchiseCodes = {CHE:'CSK',MUM:'MI',BLR:'RCB',KOL:'KKR',HYD:'SRH',DEL:'DC',PUN:'PBKS',GUJ:'GT',LUC:'LSG'};
 function crest(team, describe = false) {
   return '<img class="crest" src="./assets/teams/' + team[0].toLowerCase() + '.webp" alt="' +
     (describe ? team[1] : '') + '">';

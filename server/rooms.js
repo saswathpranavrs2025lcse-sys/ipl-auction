@@ -228,7 +228,7 @@ function makeChange(room,user,command,data,now) {
   const team = getTeam(room,user);
   if (command === 'spectate') {
     if (team || isSpectator(room,user)) return false;
-    if (Object.keys(room.members).length < teams.length) return error('Spectator seats open when all ten franchises are taken.',409);
+    if (Object.keys(room.members).length < teams.length) return error('Spectator seats open when all nine franchises are taken.',409);
     (room.spectators ??= []).push(user.subject);
     return true;
   }

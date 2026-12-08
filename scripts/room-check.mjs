@@ -133,7 +133,7 @@ for (const [team] of teams.slice(1)) {
 }
 assert.equal((await call(joinPath,{cookie:outsider,data:{team:'CHE',name:'Eleventh player'}})).status,409);
 const fullState = await (await call('/api/rooms/'+full.room.code,{cookie:host})).json();
-assert.equal(Object.keys(fullState.room.seats).length,10);
+assert.equal(Object.keys(fullState.room.seats).length,9);
 assert.equal(lotCount(room),180);
 for (let set=1;set<=18;set++) {
   const label = 'Set ' + String(set).padStart(2,'0');
@@ -637,10 +637,10 @@ const mockCreation = await call('/api/rooms',{cookie:mockHost,data:{name:'Mock H
 assert.equal(mockCreation.status,201);
 let mock = (await mockCreation.json()).room;
 const mockPath = '/api/rooms/' + mock.code;
-const mockPurses = {CHE:2805,DEL:3950,GUJ:875,KOL:4165,LUC:4745,MUM:3025,PUN:1860,RAJ:2705,BLR:1415,HYD:4015};
+const mockPurses = {CHE:2805,DEL:3950,GUJ:875,KOL:4165,LUC:4745,MUM:3025,PUN:1860,BLR:1415,HYD:4015};
 assert.equal(mock.upcoming.length,100);
 assert.equal(new Set(mock.upcoming.map(({player}) => player[0])).size,100);
-assert.equal(mock.results.length,184);
+assert.equal(mock.results.length,165);
 assert.equal(squadLimit(mock),25);
 assert.equal(auctionHighlights(mock).highest,null);
 assert.equal(auctionHighlights(mock).best,null);
