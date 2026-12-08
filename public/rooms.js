@@ -330,12 +330,19 @@ export function onlineRooms({onRoom,onPractice,notify,crest,isChatOpen}) {
     savedRooms();
     showStatus('Connecting to rooms…');
     try {
-      await request('/api/me');
+      const [,health] = await Promise.all([request('/api/me'),request('/api/health')]);
+      if (health?.multiplayer !== 'available') {
+        throw new Error(health?.error || 'Online multiplayer is unavailable right now.');
+      }
       ready = true;
       updateEnter();
       showStatus();
       if (code) await findRoom(code);
-    } catch (error) { showStatus(error.message); }
+    } catch (error) {
+      ready = false;
+      updateEnter();
+      showStatus(error.message);
+    }
   }
 
   async function command(name,data={}) {

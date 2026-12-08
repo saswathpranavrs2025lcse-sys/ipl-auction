@@ -19,6 +19,6 @@ function staticResponse(url) {
 
 export default {
   fetch(request,env) {
-    return handleRequest(request,{store:sqlStore(env.DB),sessionKey:env.GUEST_SESSION_KEY,giphyWebApiKey:env.GIPHY_WEB_API_KEY},staticResponse);
+    return handleRequest(request,{store:sqlStore(env.DB),storageType:'sqlite',sessionKey:env.GUEST_SESSION_KEY,giphyWebApiKey:env.GIPHY_WEB_API_KEY},staticResponse);
   }
 };

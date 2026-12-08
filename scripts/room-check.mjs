@@ -797,10 +797,15 @@ const rStore = redisStore('https://example.upstash.io','test-redis-token',mockRe
 const rEnv = {store:rStore,storageType:'redis',sessionKey:'redis-test-session-key'};
 const rHealthRes = await handleRequest(new Request(origin+'/api/health'),rEnv);
 assert.equal(rHealthRes.status,200);
-assert.deepEqual(await rHealthRes.json(),{storage:'redis',status:'connected'});
+assert.deepEqual(await rHealthRes.json(),{storage:'redis',status:'connected',multiplayer:'available'});
 const notConfRes = await handleRequest(new Request(origin+'/api/health'),{});
 assert.equal(notConfRes.status,503);
-assert.deepEqual(await notConfRes.json(),{storage:'none',status:'not_configured'});
+assert.deepEqual(await notConfRes.json(),{
+  storage:'none',
+  status:'not_configured',
+  multiplayer:'unavailable',
+  error:'Online multiplayer storage is not configured. Please configure Upstash Redis.'
+});
 const unconfRoomRes = await handleRequest(new Request(origin+'/api/me'),{});
 assert.equal(unconfRoomRes.status,503);
 assert.match((await unconfRoomRes.json()).error,/Upstash Redis/i);

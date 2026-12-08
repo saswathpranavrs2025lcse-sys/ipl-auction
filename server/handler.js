@@ -73,14 +73,33 @@ async function route(request,env,serveStatic) {
   if (method === 'GET' && path === '/api/gifs') return json({apiKey:env.giphyWebApiKey || null});
   if (method === 'GET' && path === '/api/health') {
     const storage = env.storageType || (env.DB ? 'sqlite' : env.store ? 'custom' : 'none');
-    if (!env.store || !env.sessionKey) return json({storage:'none',status:'not_configured'},503);
+    if (!env.store || !env.sessionKey) {
+      return json({
+        storage:'none',
+        status:'not_configured',
+        multiplayer:'unavailable',
+        error:'Online multiplayer storage is not configured. Please configure Upstash Redis.'
+      },503);
+    }
     try {
       const ok = env.store.health ? await env.store.health() : true;
-      return json({storage,status:ok ? 'connected' : 'unavailable'},ok ? 200 : 503);
+      return json({
+        storage,
+        status:ok ? 'connected' : 'unavailable',
+        multiplayer:ok ? 'available' : 'unavailable',
+        ...(ok ? {} : {error:'Online auction service is temporarily unavailable. Please try again.'})
+      },ok ? 200 : 503);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
-      const suspended = /suspend|quota|limit/i.test(msg);
-      return json({storage,status:suspended ? 'quota_exceeded' : 'unavailable'},503);
+      const suspended = storage !== 'redis' && /suspend|quota|limit/i.test(msg);
+      return json({
+        storage,
+        status:suspended ? 'quota_exceeded' : 'unavailable',
+        multiplayer:'unavailable',
+        error:suspended
+          ? 'Online room storage quota reached. Connect Upstash Redis in Vercel Storage or play Solo Practice.'
+          : 'Online auction service is temporarily unavailable. Please try again.'
+      },503);
     }
   }
   if (!env.store || !env.sessionKey) return json({error:'Online multiplayer storage is not configured. Please configure Upstash Redis.'},503);
